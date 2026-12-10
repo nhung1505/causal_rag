@@ -1,0 +1,579 @@
+% ============================================================
+% CHƯƠNG 4. THỰC NGHIỆM VÀ ĐÁNH GIÁ
+% ============================================================
+\chapterheading{4}{THỰC NGHIỆM VÀ ĐÁNH GIÁ}
+
+Chương này đánh giá LegalSCM-RAG theo bốn câu hỏi nghiên cứu đã nêu ở Chương 1. Mục~\ref{sec:benchmark} mô tả benchmark. Mục~\ref{sec:configs} trình bày năm cấu hình so sánh và các tham số chung. Mục~\ref{sec:metrics} định nghĩa chỉ số và phương pháp kiểm định. Các mục còn lại trình bày kết quả và phân tích. Mọi số liệu trong chương được lấy từ các tệp kết quả của lượt chạy thực nghiệm, cụ thể là \code{evaluation\_results\/system\_level\_comparison\_v2\/} và \code{data\/baselines\/}.
+
+\subsection{Benchmark}
+\label{sec:benchmark}
+
+Benchmark gồm 250 câu hỏi đa bước được sinh từ đồ thị BLHS (tệp \code{data\/blhs\_multihop\_benchmark\_250.json}). Mỗi câu hỏi có nhãn chuẩn gồm quyết định, câu trả lời mẫu, danh sách quy tắc, sự kiện, đường suy luận và các điều luật cần trích dẫn. Các trường chuẩn này không được truy cập khi sinh dự đoán. Bảng~\ref{tab:bench_types} trình bày phân bố chín loại câu hỏi.
+
+\begin{table}[H]
+\centering
+\caption{Phân bố loại câu hỏi trong benchmark}
+\label{tab:bench_types}
+{\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}p{4.3cm} X r@{}}
+\toprule
+\textbf{Loại câu hỏi} & \textbf{Mô tả} & \textbf{Số câu}\\
+\midrule
+Đa bước xuôi & Từ điều kiện ban đầu, suy ra hệ quả cuối & 70\\
+Suy luận ngược & Từ hệ quả, tìm điều kiện ban đầu (như \exid) & 45\\
+Sự kiện cầu nối & Hỏi sự kiện trung gian nối hai điều luật & 40\\
+Giải thích chuỗi & Trình bày toàn bộ chuỗi điều kiện--hệ quả & 35\\
+Có/không -- khẳng định & Khẳng định đúng về chuỗi, cần xác nhận & 20\\
+Có/không -- phản ví dụ & Khẳng định sai (cạnh trực tiếp, bỏ qua trung gian) & 20\\
+Hội tụ & Nhiều đường cùng dẫn tới một hệ quả & 10\\
+Cầu nối/hội tụ (dự phòng) & Câu hỏi cầu nối có cấu trúc hội tụ & 6\\
+Rẽ nhánh & Một sự kiện dẫn tới nhiều hệ quả & 4\\
+\midrule
+\textbf{Tổng} & & \textbf{250}\\
+\bottomrule
+\end{tabularx}}
+\end{table}
+
+Về nhãn quyết định, benchmark có 230 câu \labSup{} và 20 câu \labRej, không có câu \labUnc. Hai mươi mẫu âm gồm 13 câu khẳng định có cạnh trực tiếp và 7 câu cho rằng có thể bỏ qua sự kiện trung gian. Có 236 câu có đường chuẩn tuyến tính. Mười bốn câu còn lại có cấu trúc rẽ nhánh hoặc hội tụ nên không được tính vào các chỉ số đường. Theo độ khó, benchmark có 69 câu khó và 181 câu trung bình.
+
+Vì câu hỏi và đồ thị truy xuất được sinh từ cùng một nguồn có cấu trúc, thực nghiệm chủ yếu đo \emph{tính hợp lệ nội tại}: khi tri thức cần thiết đã có trong đồ thị, mỗi thành phần đóng góp bao nhiêu vào việc tìm và sử dụng đúng tri thức đó. Benchmark cần được rà soát thủ công trước khi dùng làm chuẩn chính thức. Giới hạn này được thảo luận ở Chương 5.
+
+\subsection{Các cấu hình so sánh}
+\label{sec:configs}
+
+\subsubsection{Năm cấu hình}
+
+Luận văn so sánh năm cấu hình, khác nhau ở ngữ cảnh đưa vào LLM và ở bước xác minh (Hình~\ref{fig:configs}):
+\begin{enumerate}
+  \item \textbf{Closed-book (abstain):} LLM chỉ nhận câu hỏi, được phép trả \labUnc.
+  \item \textbf{Closed-book (forced):} LLM chỉ nhận câu hỏi, buộc chọn \labSup{} hoặc \labRej. Đây là đối chứng độ nhạy, chỉ khác cấu hình 1 ở chính sách quyết định.
+  \item \textbf{Vanilla RAG:} LLM nhận câu hỏi và 5 điều luật thô được truy xuất bằng BGE-M3 và FAISS.
+  \item \textbf{Causal Path RAG:} LLM nhận câu hỏi và đầu ra của Bước 3 (đường dẫn, quy tắc, sự kiện), không có Bước 4.
+  \item \textbf{Full LegalSCM:} đầy đủ Bước 3, Bước 4 và cổng commit.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize,
+  sys/.style={draw=#1,fill=#1!25,rounded corners=2pt,line width=0.7pt,text width=2.3cm,
+              minimum height=0.7cm,align=left,font=\footnotesize\bfseries,inner sep=2.5pt}]
+  \node[tag] at (6.2,-0.15) {đầu vào của LLM};
+  \node[tag] at (13.3,-0.15) {nhãn được phép};
+  \foreach \i/\c/\n in {1/sysCBa/{Closed-book\\(abstain)},2/sysCBf/{Closed-book\\(forced)},
+                        3/sysVan/Vanilla RAG,4/sysCPR/Causal Path RAG,5/sysFull/Full LegalSCM}{
+    \node[sys=\c,anchor=west] (s\i) at (0,-0.85*\i) {\n};
+    \node[chip=schemaGray,anchor=west] (q\i) at (2.7,-0.85*\i) {Câu hỏi};
+    \node[chip=schemaNavy,font=\footnotesize\bfseries,minimum width=1.0cm] (l\i) at (11.2,-0.85*\i) {LLM};
+  }
+  \node[chip=sysVan,anchor=west] (c3) at (4.3,-2.55) {5 điều luật thô (BGE-M3 + FAISS)};
+  \node[chip=stepRetrieve,anchor=west] (c4) at (4.3,-3.4) {Bước 3: đường dẫn, rule, sự kiện};
+  \node[chip=stepRetrieve,anchor=west] (c5a) at (4.3,-4.25) {Bước 3};
+  \node[chip=stepVerify,anchor=west] (c5b) at (5.8,-4.25) {Bước 4: xác minh + commit};
+  \node at ($(q3.east)!0.5!(c3.west)$) {+};
+  \node at ($(q4.east)!0.5!(c4.west)$) {+};
+  \node at ($(q5.east)!0.5!(c5a.west)$) {+};
+  \node at ($(c5a.east)!0.5!(c5b.west)$) {+};
+  \draw[flow] (q1.east) -- (l1.west);
+  \draw[flow] (q2.east) -- (l2.west);
+  \draw[flow] (c3.east) -- (l3.west);
+  \draw[flow] (c4.east) -- (l4.west);
+  \draw[flow] (c5b.east) -- (l5.west);
+  \foreach \i/\t in {1/{SUP / REJ / UNC},2/{SUP / REJ},3/{SUP / REJ / UNC},
+                     4/{SUP / REJ / UNC},5/{SUP / REJ / UNC}}{
+    \draw[flow] (l\i.east) -- ++(0.4,0) node[anchor=west,font=\footnotesize] {\texttt{\t}};
+  }
+\end{tikzpicture}}
+\caption{Năm cấu hình so sánh: chỉ thay đổi ngữ cảnh và bước xác minh}
+\label{fig:configs}
+\end{figure}
+
+\subsubsection{Bảo đảm so sánh công bằng}
+
+Bốn cấu hình cho phép abstention dùng cùng bộ sinh, prompt hệ thống, JSON schema, bộ phân tích đầu ra, ngân sách ngữ cảnh và tham số giải mã. Biến thể forced chỉ đổi chính sách quyết định. Không cấu hình nào dùng phương án dự phòng trích xuất. Causal Path RAG và Full LegalSCM dùng đầu ra truy xuất giống hệt nhau, nên khác biệt giữa hai cấu hình này cô lập đóng góp của Bước 4. Bộ chạy thực nghiệm (\code{10\_generate\_system\_baselines.py}) không cho ghi đè kết quả ngầm và kiểm tra dấu vân tay cấu hình khi chạy tiếp. Bộ so sánh (\code{11\_compare\_system\_baselines.py}) kiểm tra hợp đồng sinh giữa các cấu hình. Cảnh báo duy nhất là chính sách quyết định khác nhau giữa hai biến thể closed-book, đúng như thiết kế.
+
+\subsubsection{Tham số chung}
+
+Bảng~\ref{tab:config} liệt kê các tham số dùng chung. Qwen3-8B chạy qua Ollama.
+
+\begin{table}[H]
+\centering
+\caption{Cấu hình thực nghiệm chung}
+\label{tab:config}
+{\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}l l@{}}
+\toprule
+\textbf{Tham số} & \textbf{Giá trị}\\
+\midrule
+Bộ sinh / mô hình embedding & Qwen3-8B / BGE-M3\\
+Nhiệt độ / seed & 0,1 / 42\\
+Số token đầu ra tối đa / cửa sổ ngữ cảnh & 1.200 / 32.768\\
+Ngân sách ngữ cảnh & 18.000 ký tự\\
+Top-$K$ Vanilla RAG / sự kiện / quy tắc & 5 / 8 / 8\\
+Số bằng chứng cuối / số bước tối đa & 12 / 2\\
+Ngưỡng commit $\tau$ / ngưỡng grounding & 0,55 / 0,80\\
+Thời gian chờ tối đa mỗi yêu cầu & 180 giây\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Chỉ số đánh giá và kiểm định thống kê}
+\label{sec:metrics}
+
+\subsubsection{Chỉ số quyết định}
+
+Gọi $N=250$ là số câu hỏi, $z_i$ và $\hat z_i$ là nhãn chuẩn và nhãn dự đoán của câu $i$. Decision Accuracy là
+\begin{equation}
+\text{Acc}=\frac{1}{N}\sum_{i=1}^{N}\mathbb I[\hat z_i=z_i].
+\end{equation}
+Do lớp lệch (230 \labSup{} so với 20 \labRej), luận văn báo cáo thêm Balanced Accuracy và Macro-F1, đều lấy trung bình trên hai lớp có trong nhãn chuẩn:
+\begin{equation}
+\text{B.Acc}=\tfrac12\big(\text{Recall}_{\text{SUP}}+\text{Recall}_{\text{REJ}}\big),\qquad
+\text{M-F1}=\tfrac12\big(\text{F1}_{\text{SUP}}+\text{F1}_{\text{REJ}}\big).
+\end{equation}
+Dự đoán \labUnc{} luôn được tính là sai vì không có câu chuẩn nào thuộc lớp này.
+
+\subsubsection{Chỉ số câu trả lời và trích dẫn}
+
+Câu trả lời được đánh giá bằng Token-F1 theo cách của SQuAD \cite{rajpurkar2016squad} và ROUGE-L \cite{lin2004rouge}. Với $T(\cdot)$ là túi từ sau chuẩn hóa,
+\begin{equation}
+\text{P}=\frac{|T(a)\cap T(a^{*})|}{|T(a)|},\quad
+\text{R}=\frac{|T(a)\cap T(a^{*})|}{|T(a^{*})|},\quad
+\text{F1}=\frac{2\text{PR}}{\text{P}+\text{R}}.
+\end{equation}
+Citation F1 dùng cùng công thức nhưng trên tập điều luật được trích dẫn $C$ so với tập chuẩn $C^{*}$.
+
+\subsubsection{Chỉ số truy xuất và đường suy luận}
+
+Với các thành phần có thể đánh giá (điều luật, quy tắc, sự kiện), luận văn báo cáo Recall@5 và MRR:
+\begin{equation}
+\text{Recall@}K=\frac{|\text{top-}K\cap \text{gold}|}{|\text{gold}|},\qquad
+\text{MRR}=\frac{1}{N}\sum_{i=1}^{N}\frac{1}{\text{rank}_i},
+\end{equation}
+với $\text{rank}_i$ là hạng của phần tử đúng đầu tiên. Với đường suy luận, Top-1 Exact Path đo tỉ lệ câu có đường xếp đầu trùng hoàn toàn với đường chuẩn, còn Edge F1 đo độ trùng tập cạnh. Oracle Exact Path đo tỉ lệ câu có đường chuẩn nằm ở bất kỳ vị trí nào trong tập ứng viên. Chỉ số Oracle chỉ dùng để chẩn đoán, không dùng để so sánh hệ thống. Các chỉ số đường được tính trên 236 câu có đường chuẩn tuyến tính.
+
+\subsubsection{Kiểm định thống kê}
+
+Mọi so sánh đều theo cặp trên cùng 250 câu hỏi, với Full LegalSCM là hệ thống tham chiếu. Khoảng tin cậy 95\% được ước lượng bằng bootstrap 5.000 mẫu \cite{efron1993bootstrap}. Decision Accuracy được kiểm định bằng McNemar chính xác \cite{mcnemar1947}. Phép kiểm định này chỉ dựa vào các cặp bất đồng: gọi $b$ là số câu chỉ hệ thống tham chiếu đúng và $c$ là số câu chỉ hệ thống so sánh đúng, giá trị $p$ hai phía là
+\begin{equation}
+p=\min\Big(1,\ 2\sum_{k=0}^{\min(b,c)}\binom{b+c}{k}\,0{,}5^{\,b+c}\Big).
+\end{equation}
+Answer F1, ROUGE-L và Citation F1 được kiểm định bằng 5.000 phép đổi dấu ngẫu nhiên theo cặp. Giá trị $p$ của tất cả các phép kiểm định được hiệu chỉnh theo Holm \cite{holm1979} để kiểm soát sai số khi so sánh nhiều lần. Dự đoán bị thiếu hoặc lỗi nhận điểm 0. Thời gian chạy được tính trung bình trên các dự đoán thành công. Trong thực nghiệm, cả năm lượt chạy đều có đủ 250/250 dự đoán thành công, không có lỗi pipeline.
+
+\subsection{Kết quả tổng thể}
+
+Bảng~\ref{tab:main} trình bày kết quả chính. Full LegalSCM đạt kết quả cao nhất trên cả ba chỉ số quyết định: Decision Accuracy 96,80\%, Balanced Accuracy 98,26\% và Macro-F1 91,67\%.
+
+\begin{table}[H]
+\centering
+\caption{Kết quả chính trên 250 câu hỏi (đơn vị \%; thời gian tính bằng giây/câu)}
+\label{tab:main}
+{\small
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}l rrr rrr r@{}}
+\toprule
+& \multicolumn{3}{c}{\textbf{Quyết định}} & \multicolumn{3}{c}{\textbf{Văn bản và trích dẫn}} & \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+\textbf{Cấu hình} & \textbf{Acc.} & \textbf{B.Acc.} & \textbf{M-F1} & \textbf{Ans.F1} & \textbf{R-L} & \textbf{Cit.F1} & \textbf{Giây}\\
+\midrule
+Closed-book (abstain) & 4,40 & 27,50 & 22,00 & 15,08 & 13,19 & 0,00 & 1,031\\
+Closed-book (forced) & 9,20 & 50,65 & 8,78 & 18,44 & 16,19 & 0,27 & 0,900\\
+Vanilla RAG & 55,20 & 71,09 & 49,88 & 28,18 & 25,68 & 50,75 & 2,369\\
+Causal Path RAG & 88,80 & 89,35 & 76,30 & 37,27 & 36,40 & 58,41 & 1,947\\
+\rowcolor{schemaLight}\textbf{Full LegalSCM} & \textbf{96,80} & \textbf{98,26} & \textbf{91,67} & \textbf{37,60} & \textbf{36,92} & \textbf{58,89} & 3,238\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Decision Accuracy tăng qua từng thành phần được thêm vào. Từ Vanilla RAG sang Causal Path RAG, việc thay điều luật thô bằng ngữ cảnh đường dẫn tăng 33,60 điểm (55,20\% lên 88,80\%). Từ Causal Path RAG sang Full LegalSCM, bước xác minh tăng thêm 8,00 điểm (88,80\% lên 96,80\%). Ngược lại, các chỉ số văn bản và trích dẫn gần như không đổi giữa hai cấu hình cuối: Answer F1 tăng 0,33 điểm, ROUGE-L tăng 0,52 điểm và Citation F1 tăng 0,47 điểm.
+
+\subsubsection{Accuracy thô và lớp lệch}
+
+Hình~\ref{fig:acc_bars} so sánh ba chỉ số quyết định. Vì lớp lệch 230/20, một bộ phân loại luôn đoán \labSup{} đã đạt 92\% Accuracy, nhưng Balanced Accuracy chỉ là 50\% và Macro-F1 khoảng 47,9\%. Vì vậy cần đọc Accuracy cùng với Balanced Accuracy và Macro-F1.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, bar width=7pt, width=14cm, height=6.2cm,
+  ymin=0, ymax=108, ytick={0,25,50,75,100},
+  xtick={1,...,5}, xticklabels={{Closed-book\\(abstain)},{Closed-book\\(forced)},Vanilla RAG,{Causal\\Path RAG},{Full\\LegalSCM}},
+  xticklabel style={font=\footnotesize,align=center},
+  enlarge x limits=0.13, axis x line*=bottom, axis y line*=left,
+  ylabel={\%},
+  legend style={font=\footnotesize,at={(0.02,0.98)},anchor=north west,draw=none,fill=white,fill opacity=0.85,text opacity=1}]
+\addplot[fill=schemaNavy,draw=none] coordinates {(1,4.40) (2,9.20) (3,55.20) (4,88.80) (5,96.80)};
+\addplot[fill=schemaNavy!55,draw=none] coordinates {(1,27.50) (2,50.65) (3,71.09) (4,89.35) (5,98.26)};
+\addplot[fill=schemaNavy!25,draw=none] coordinates {(1,22.00) (2,8.78) (3,49.88) (4,76.30) (5,91.67)};
+\legend{Accuracy, Balanced Acc., Macro-F1}
+\draw[dashed,schemaRed,line width=0.7pt] (axis cs:0.4,92) -- (axis cs:5.6,92);
+\node[font=\footnotesize,text=schemaRed,anchor=south] at (axis cs:2.6,92) {luôn đoán SUPPORTED: Acc.\ 92\%};
+\end{axis}
+\end{tikzpicture}
+\caption{Ba chỉ số quyết định của năm cấu hình}
+\label{fig:acc_bars}
+\end{figure}
+
+Hai cấu hình closed-book có Accuracy rất thấp vì những lý do khác nhau. Closed-book (abstain) trả \labUnc{} ở 220/250 câu nên chỉ đúng 11 câu (4,40\%). Closed-book (forced) đoán \labRej{} ở 247/250 câu nên đạt 9,20\%. Việc buộc chọn nhãn không khôi phục năng lực trả lời mà tạo ra thiên lệch về phía bác bỏ. Cần lưu ý rằng điểm của các cấu hình closed-book phản ánh hành vi của mô hình khi không có bằng chứng dưới hợp đồng nhãn của bài toán này, không phản ánh năng lực pháp luật tổng quát của Qwen3-8B.
+
+\subsection{Kiểm định thống kê}
+
+Bảng~\ref{tab:mcnemar} là bảng chéo đúng/sai giữa Full LegalSCM và Causal Path RAG. Full đúng 242/250 câu, Causal Path RAG đúng 222/250 câu. Có 23 câu chỉ Full đúng và 3 câu chỉ Causal Path RAG đúng.
+
+\begin{table}[H]
+\centering
+\caption{Bảng chéo kết quả quyết định giữa Full LegalSCM và Causal Path RAG}
+\label{tab:mcnemar}
+{\small
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{@{}l cc c@{}}
+\toprule
+& \multicolumn{2}{c}{\textbf{Causal Path RAG}} & \\
+\cmidrule(lr){2-3}
+\textbf{Full LegalSCM} & \textbf{Đúng} & \textbf{Sai} & \textbf{Tổng}\\
+\midrule
+Đúng & 219 & \cellcolor{stepVerify!25}23 & 242\\
+Sai & \cellcolor{stepRetrieve!30}3 & 5 & 8\\
+\midrule
+Tổng & 222 & 28 & 250\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Mức tăng 8,0 điểm có khoảng tin cậy bootstrap 95\% là $[4{,}4;\,12{,}0]$. McNemar chính xác cho $p=8{,}8\times10^{-5}$, sau hiệu chỉnh Holm là $p=0{,}0011$. Như vậy mức tăng Decision Accuracy có ý nghĩa thống kê. Bảng~\ref{tab:signif} tóm tắt các phép kiểm định theo cặp. Bảng đầy đủ cho cả bốn chỉ số được trình bày ở Phụ lục~A.
+
+\begin{table}[H]
+\centering
+\caption{Kiểm định theo cặp với Full LegalSCM làm tham chiếu}
+\label{tab:signif}
+{\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}l l r c r@{}}
+\toprule
+\textbf{So với} & \textbf{Chỉ số} & \textbf{$\Delta$ (điểm)} & \textbf{CI 95\%} & \textbf{$p$ Holm}\\
+\midrule
+Closed-book (abstain) & Decision Acc. & +92,40 & $[89{,}20;\,95{,}60]$ & $<0{,}001$\\
+Closed-book (forced) & Decision Acc. & +87,60 & $[83{,}60;\,91{,}60]$ & $<0{,}001$\\
+Vanilla RAG & Decision Acc. & +41,60 & $[35{,}20;\,48{,}00]$ & $<0{,}001$\\
+\rowcolor{schemaLight}Causal Path RAG & Decision Acc. & +8,00 & $[4{,}40;\,12{,}00]$ & 0,0011\\
+Causal Path RAG & Answer F1 & +0,33 & $[-1{,}19;\,1{,}85]$ & 1,0\\
+Causal Path RAG & ROUGE-L & +0,52 & $[-0{,}95;\,2{,}00]$ & 1,0\\
+Causal Path RAG & Citation F1 & +0,47 & $[-1{,}00;\,1{,}95]$ & 1,0\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+So với Causal Path RAG, các khác biệt về Answer F1, ROUGE-L và Citation F1 đều có khoảng tin cậy chứa 0 và $p$ Holm bằng 1,0, nên không có ý nghĩa thống kê. So với closed-book và Vanilla RAG, Full LegalSCM cao hơn có ý nghĩa trên cả bốn chỉ số (Phụ lục~A).
+
+\subsubsection{Kiểm định theo cụm chuỗi suy luận}
+
+Các phép kiểm định ở trên giả định 250 câu hỏi độc lập. Giả định này không hoàn toàn đúng: benchmark được dựng trên 70 chuỗi sự kiện tuyến tính và 14 tổ hợp quy tắc rẽ nhánh hoặc hội tụ, nên nhiều câu hỏi chỉ là các cách hỏi khác nhau về cùng một chuỗi. Để kiểm tra độ vững của kết luận, luận văn gom câu hỏi thành 84 cụm theo chuỗi (39 cụm có một câu, cụm lớn nhất có 5 câu), rồi tính lại khoảng tin cậy bằng bootstrap theo cụm và giá trị $p$ bằng phép đổi dấu ngẫu nhiên theo cụm, mỗi phép 5.000 lần, kèm hiệu chỉnh Holm. Một phép gom thô hơn theo sự kiện cầu nối cũng được thử. Phép này chỉ còn 28 cụm, trong đó cụm \textit{Tái phạm nguy hiểm} chiếm 97 câu.
+
+\begin{table}[H]
+\centering
+\caption{Kiểm định theo cụm cho các so sánh chính (tham chiếu: Full LegalSCM)}
+\label{tab:cluster}
+{\small
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}l l r c r c r@{}}
+\toprule
+& & & \multicolumn{2}{c}{\textbf{Cụm theo chuỗi (84)}} & \multicolumn{2}{c}{\textbf{Cụm theo cầu nối (28)}}\\
+\cmidrule(lr){4-5}\cmidrule(l){6-7}
+\textbf{So với} & \textbf{Chỉ số} & \textbf{$\Delta$} & \textbf{CI 95\%} & \textbf{$p$ Holm} & \textbf{CI 95\%} & \textbf{$p$ Holm}\\
+\midrule
+\rowcolor{schemaLight}Causal Path RAG & Decision Acc. & +8,00 & $[3{,}90;\,12{,}34]$ & 0,0050 & $[4{,}59;\,10{,}87]$ & 0,031\\
+Causal Path RAG & Answer F1 & +0,33 & $[-1{,}07;\,1{,}72]$ & 1,0 & $[-1{,}63;\,1{,}57]$ & 1,0\\
+Vanilla RAG & Decision Acc. & +41,60 & $[34{,}75;\,48{,}68]$ & 0,0032 & $[19{,}05;\,53{,}24]$ & 0,0070\\
+Vanilla RAG & Citation F1 & +8,14 & $[1{,}82;\,14{,}18]$ & 0,060 & $[-1{,}72;\,24{,}46]$ & 0,90\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Bảng~\ref{tab:cluster} cho thấy kết luận chính vẫn đứng vững. Mức tăng 8,0 điểm Decision Accuracy so với Causal Path RAG vẫn có ý nghĩa cả khi gom theo chuỗi ($p$ Holm $=0{,}0050$) lẫn khi gom theo cầu nối ($p$ Holm $=0{,}031$). Ngược lại, khác biệt Citation F1 so với Vanilla RAG không còn ý nghĩa sau khi tính đến sự phụ thuộc giữa các câu ($p$ Holm $=0{,}060$ và $0{,}90$). Vì vậy kết luận về trích dẫn so với Vanilla RAG cần được hiểu thận trọng. Các so sánh còn lại với closed-book và Vanilla RAG vẫn có ý nghĩa với $p$ Holm $\le0{,}012$. Kết quả đầy đủ nằm trong \code{evaluation\_results\/system\_level\_comparison\_v2\_cluster\/}.
+
+\subsection{Phân tích theo lớp}
+
+Bảng~\ref{tab:confusion} trình bày ma trận nhầm lẫn của Causal Path RAG và Full LegalSCM. Bảng~\ref{tab:perclass} trình bày precision, recall và F1 theo lớp của cả năm cấu hình.
+
+\begin{table}[H]
+\centering
+\caption{Ma trận nhầm lẫn của Causal Path RAG và Full LegalSCM (hàng: nhãn chuẩn; cột: dự đoán)}
+\label{tab:confusion}
+{\small
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{@{}l ccc@{\hspace{1.2cm}}ccc@{}}
+\toprule
+& \multicolumn{3}{c}{\textbf{Causal Path RAG}} & \multicolumn{3}{c}{\textbf{Full LegalSCM}}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+\textbf{Nhãn chuẩn} & SUP & REJ & UNC & SUP & REJ & UNC\\
+\midrule
+\labSup{} (230) & 204 & \cellcolor{schemaRed!25}\textbf{23} & \cellcolor{schemaRed!8}3 & 222 & \cellcolor{schemaRed!12}\textbf{7} & \cellcolor{schemaRed!5}1\\
+REJECT (20) & \cellcolor{schemaRed!12}2 & 18 & 0 & 0 & 20 & 0\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Precision (P), recall (R), F1 theo lớp và Decision Accuracy kèm khoảng tin cậy (đơn vị \%)}
+\label{tab:perclass}
+{\small
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}l ccc ccc c@{}}
+\toprule
+& \multicolumn{3}{c}{\textbf{SUPPORTED (230)}} & \multicolumn{3}{c}{\textbf{REJECT (20)}} & \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+\textbf{Cấu hình} & P & R & F1 & P & R & F1 & \textbf{Acc. [CI 95\%]}\\
+\midrule
+Closed-book (abstain) & 0 & 0 & 0 & 36,67 & 55,00 & 44,00 & 4,40 $[2{,}00;\,7{,}20]$\\
+Closed-book (forced) & 100 & 1,30 & 2,58 & 8,10 & 100 & 14,98 & 9,20 $[6{,}00;\,12{,}80]$\\
+Vanilla RAG & 98,36 & 52,17 & 68,18 & 19,15 & 90,00 & 31,58 & 55,20 $[49{,}20;\,61{,}20]$\\
+Causal Path RAG & 99,03 & 88,70 & 93,58 & 43,90 & 90,00 & 59,02 & 88,80 $[84{,}80;\,92{,}40]$\\
+\rowcolor{schemaLight}\textbf{Full LegalSCM} & 100 & 96,52 & 98,23 & 74,07 & 100 & 85,11 & \textbf{96,80} $[94{,}40;\,98{,}80]$\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Lợi ích của bước xác minh chủ yếu đến từ việc sửa các lần bác bỏ nhầm. Causal Path RAG bác bỏ nhầm 23 câu \labSup, Full LegalSCM chỉ còn 7 câu. Full đúng cả 20/20 mẫu âm, trong khi Causal Path RAG đúng 18/20. Do đó precision của lớp REJECT tăng từ 43,90\% lên 74,07\%, recall của lớp \labSup{} tăng từ 88,70\% lên 96,52\%, và F1 của lớp REJECT tăng từ 59,02\% lên 85,11\%. Nói cách khác, trên cùng một ngữ cảnh truy xuất, LLM có xu hướng thận trọng quá mức và bác bỏ cả những câu mà luật thực sự hỗ trợ. Bộ xác minh đưa ra kết luận hình thức, đã kiểm tra từng bước, nên LLM không còn bác bỏ các câu đó.
+
+\subsection{Phân tích theo loại câu hỏi}
+
+Bảng~\ref{tab:by_type} trình bày Decision Accuracy theo loại câu hỏi, được tổng hợp từ kết quả từng câu (\code{system\_comparison\_by\_sample.csv}).
+
+\begin{table}[H]
+\centering
+\caption{Decision Accuracy theo loại câu hỏi (đơn vị \%)}
+\label{tab:by_type}
+{\small
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}l r rrrrr@{}}
+\toprule
+\textbf{Loại câu hỏi} & \textbf{$n$} & \textbf{CB-abs.} & \textbf{CB-for.} & \textbf{Vanilla} & \textbf{CPR} & \textbf{Full}\\
+\midrule
+Đa bước xuôi & 70 & 0,00 & 0,00 & 44,29 & 100,00 & 100,00\\
+Suy luận ngược & 45 & 0,00 & 0,00 & 48,89 & 75,56 & \textbf{84,44}\\
+Sự kiện cầu nối & 40 & 0,00 & 2,50 & 47,50 & 92,50 & \textbf{100,00}\\
+Giải thích chuỗi & 35 & 0,00 & 5,71 & 65,71 & 80,00 & \textbf{100,00}\\
+Có/không -- khẳng định & 20 & 0,00 & 0,00 & 30,00 & 75,00 & \textbf{95,00}\\
+Có/không -- phản ví dụ & 20 & 55,00 & 100,00 & 90,00 & 90,00 & \textbf{100,00}\\
+Hội tụ & 10 & 0,00 & 0,00 & 100,00 & 100,00 & 100,00\\
+Cầu nối/hội tụ (dự phòng) & 6 & 0,00 & 0,00 & 83,33 & 100,00 & 100,00\\
+Rẽ nhánh & 4 & 0,00 & 0,00 & 100,00 & 100,00 & 100,00\\
+\midrule
+Câu khó & 69 & 15,94 & 31,88 & 79,71 & 86,96 & \textbf{100,00}\\
+Câu trung bình & 181 & 0,00 & 0,55 & 45,86 & 89,50 & \textbf{95,58}\\
+\bottomrule
+\end{tabular}}
+
+\vspace{2pt}
+{\footnotesize CB-abs./CB-for.: Closed-book (abstain/forced); CPR: Causal Path RAG.}
+\end{table}
+
+Có ba quan sát chính. Thứ nhất, ngữ cảnh đường dẫn đã đủ cho các câu đa bước xuôi, hội tụ và rẽ nhánh: Causal Path RAG đạt 100\% ở các loại này, nên bước xác minh không còn chỗ để cải thiện. Thứ hai, bước xác minh có tác dụng rõ nhất ở các loại đòi hỏi kết luận chặt chẽ về chuỗi: giải thích chuỗi (80,00\% lên 100\%), có/không khẳng định (75,00\% lên 95,00\%) và sự kiện cầu nối (92,50\% lên 100\%). Thứ ba, suy luận ngược vẫn là loại khó nhất của Full LegalSCM với 84,44\%. Như Mục~\ref{sec:route_audit} sẽ cho thấy, đây là nơi tập trung các trường hợp truy xuất không tìm được đường chính.
+
+Biến thể Closed-book (forced) đạt 100\% trên loại có/không phản ví dụ chỉ vì nó gần như luôn đoán \labRej. Kết quả này phù hợp với nhận xét về thiên lệch bác bỏ ở trên.
+
+\subsection{Kiểm toán route xác minh và phân tích lỗi}
+\label{sec:route_audit}
+
+\subsubsection{Kiểm toán route và commit}
+
+Bảng~\ref{tab:audit} trình bày kết quả kiểm toán quyết định. Full LegalSCM chỉ trả \labUnc{} ở 1 câu (độ phủ không abstain 99,60\%), trong khi Vanilla RAG trả \labUnc{} ở 34 câu và Closed-book (abstain) ở 220 câu.
+
+\begin{table}[H]
+\centering
+\caption{Kiểm toán quyết định và xác minh}
+\label{tab:audit}
+{\small
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}l r r r r r r@{}}
+\toprule
+\textbf{Cấu hình} & \textbf{Phủ (\%)} & \textbf{Abstain} & \textbf{Factual} & \textbf{Direct} & \textbf{$do()$ y.c./t.h.} & \textbf{Commit}\\
+\midrule
+Closed-book (abstain) & 12,00 & 220 & 0 & 0 & 0 / 0 & 0\\
+Closed-book (forced) & 100,00 & 0 & 0 & 0 & 0 / 0 & 0\\
+Vanilla RAG & 86,40 & 34 & 0 & 0 & 0 / 0 & 0\\
+Causal Path RAG & 98,80 & 3 & 0 & 0 & 0 / 0 & 0\\
+Full LegalSCM & 99,60 & 1 & 230 & 13 & 7 / 7 & 230\\
+\bottomrule
+\end{tabular}}
+
+\vspace{2pt}
+{\footnotesize Phủ: tỉ lệ câu không abstain; $do()$ y.c./t.h.: số câu yêu cầu / thực thi can thiệp.}
+\end{table}
+
+Hình~\ref{fig:route_flow} mô tả luồng 250 câu qua bộ xác minh của Full LegalSCM. Trong 230 câu đi route FACTUAL, 210 câu được commit và 20 câu fallback về ngữ cảnh Bước 3 vì không có đường chính. Cả 13 câu route DIRECT và 7 câu route INTERVENTION đều được commit. Tổng cộng có 230 câu được commit.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize]
+  \node[chip=schemaNavy,text width=1.2cm,minimum height=0.9cm] (all) at (0.65,-0.9) {\textbf{250}\\câu hỏi};
+  \node[chip=stepVerify,text width=2.1cm] (rf) at (3.4,0.05) {Factual\\\textbf{230}};
+  \node[chip=stepVerify,text width=2.1cm] (rd) at (3.4,-1.4) {Cạnh trực tiếp\\\textbf{13}};
+  \node[chip=stepVerify,text width=2.1cm] (ri) at (3.4,-2.5) {Can thiệp $do(\cdot)$\\\textbf{7}};
+  \node[chip=schemaGray,dashed,text width=2.6cm] (fb) at (6.9,0.6) {Fallback \textbf{20}\\không có đường chính};
+  \node[chip=stepVerify,text width=2.6cm] (c1) at (6.9,-0.45) {Commit \textbf{210}};
+  \node[chip=stepVerify,text width=2.6cm] (c2) at (6.9,-1.4) {Commit \textbf{13}};
+  \node[chip=stepVerify,text width=2.6cm] (c3) at (6.9,-2.5) {Commit \textbf{7}};
+  \node[draw=schemaRed,fill=schemaRed!6,rounded corners=2pt,line width=0.8pt,text width=4.4cm,
+        align=left,inner sep=3pt] (o2) at (12.1,0.6)
+       {\textbf{20 câu fallback:} chứa cả 8 lỗi của Full (7 câu suy luận ngược). Full đúng 12/20, Causal Path RAG đúng 15/20.};
+  \node[draw=schemaGreen,fill=schemaGreen!7,rounded corners=2pt,line width=0.8pt,text width=4.4cm,
+        align=left,inner sep=3pt] (o1) at (12.1,-1.5)
+       {\textbf{230 câu đã commit: 0 lỗi.}\\23 câu chỉ Full đúng = 21 factual + 2 cạnh trực tiếp + 0 can thiệp.};
+  \draw[flow] (all.east) -- (rf.west);
+  \draw[flow] (all.east) -- (rd.west);
+  \draw[flow] (all.east) -- (ri.west);
+  \draw[flow,dashed] (rf.east) -- (fb.west);
+  \draw[flow] (rf.east) -- (c1.west);
+  \draw[flow] (rd) -- (c2);
+  \draw[flow] (ri) -- (c3);
+  \draw[flow,dashed] (fb.east) -- (o2.west);
+  \draw[flow] (c1.east) -- (o1.west);
+  \draw[flow] (c2.east) -- (o1.west);
+  \draw[flow] (c3.east) -- (o1.west);
+  \node[tag] at (3.4,0.85) {route xác minh};
+  \node[tag] at (6.9,1.45) {cổng commit};
+\end{tikzpicture}}
+\caption{Luồng 250 câu hỏi qua route xác minh và cổng commit của Full LegalSCM}
+\label{fig:route_flow}
+\end{figure}
+
+Kết quả kiểm toán cho thấy hai điều. Thứ nhất, \emph{không có lỗi nào sau khi bộ xác minh commit}: cả 230 quyết định đã commit đều đúng. Thứ hai, 23 câu chỉ Full đúng đến từ route FACTUAL (21 câu) và route DIRECT (2 câu), không có câu nào từ route INTERVENTION. Can thiệp $do(X_m=0)$ được yêu cầu và thực thi đúng ở cả 7/7 câu, nhưng Causal Path RAG cũng trả lời đúng cả 7 câu này. Vì vậy thực nghiệm hiện tại chưa tách được lợi ích riêng của can thiệp cấu trúc.
+
+\subsubsection{Các lỗi của Full LegalSCM}
+
+Bảng~\ref{tab:errors} liệt kê 8 lỗi của Full LegalSCM. Cả 8 lỗi có trạng thái cổng \code{NO\_PRIMARY\_PATH}: Bước 3 không tìm được đường chính, nên hệ thống fallback về ngữ cảnh Bước 3 và để LLM quyết định. Bảy trong tám lỗi thuộc loại suy luận ngược. Năm câu đầu tiên trong bảng cũng là lỗi của Causal Path RAG. Ba câu còn lại được Causal Path RAG trả lời đúng, và đây chính là 3 câu chỉ Causal Path RAG đúng trong Bảng~\ref{tab:mcnemar}. Vì hai cấu hình dùng cùng ngữ cảnh trên các câu fallback, khác biệt ở ba câu này phản ánh sự dao động của LLM khi prompt có thêm thông tin về trạng thái xác minh, không phải lỗi của bộ xác minh.
+
+\begin{table}[H]
+\centering
+\caption{Tám lỗi của Full LegalSCM}
+\label{tab:errors}
+{\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}L{1.3} L{0.9} L{0.7} L{1.1}@{}}
+\toprule
+\textbf{Mẫu} & \textbf{Loại câu hỏi} & \textbf{Full} & \textbf{Causal Path RAG}\\
+\midrule
+\texttt{BLHS\_MH\_0072}, 0074, 0076, 0078, 0080 & Suy luận ngược & REJECT & REJECT (cũng sai)\\
+\texttt{BLHS\_MH\_0088} & Suy luận ngược & UNCERTAIN & SUPPORTED (đúng)\\
+\texttt{BLHS\_MH\_0108} & Suy luận ngược & REJECT & SUPPORTED (đúng)\\
+\texttt{BLHS\_MH\_0209} & Có/không -- khẳng định & REJECT & SUPPORTED (đúng)\\
+\bottomrule
+\end{tabularx}}
+\end{table}
+
+Hai mươi câu fallback gồm 18 câu suy luận ngược và 2 câu có/không khẳng định. Trên tập này, Full đúng 12/20 và Causal Path RAG đúng 15/20. Như vậy điểm yếu còn lại của hệ thống nằm ở truy xuất (không có đường chính), không nằm ở các quyết định đã commit.
+
+\subsection{Ví dụ xuyên suốt: một câu hỏi, năm câu trả lời}
+\label{sec:ch4_example}
+
+Bảng~\ref{tab:five_answers} trình bày câu trả lời của năm cấu hình cho câu hỏi \exid. Nhãn chuẩn là \labSup, đáp án là ``Chống trả rõ ràng quá mức cần thiết'' và căn cứ là Điều 22, Điều 51.
+
+\begin{table}[H]
+\centering
+\caption{Câu trả lời của năm cấu hình cho câu hỏi \exid{} (PVCĐ: phòng vệ chính đáng)}
+\label{tab:five_answers}
+{\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}p{2.6cm} p{2.3cm} X p{1.6cm} p{1.5cm}@{}}
+\toprule
+\textbf{Cấu hình} & \textbf{Quyết định} & \textbf{Câu trả lời (nguyên văn)} & \textbf{Trích dẫn} & \textbf{Kết quả}\\
+\midrule
+Closed-book (abstain) & UNCERTAIN & ``Không đủ thông tin để xác định sự kiện trước bước `Vượt quá giới hạn PVCĐ'.'' & -- & Sai\\
+Closed-book (forced) & REJECT & (như trên) & -- & Sai\\
+Vanilla RAG & SUPPORTED & ``Sự kiện trước đó là `Phạm tội trong trường hợp vượt quá giới hạn PVCĐ'.'' & Điều 51, 126 & Nhãn đúng, nội dung sai\\
+Causal Path RAG & REJECT & ``Không đủ căn cứ xác định sự kiện trước `Vượt quá giới hạn PVCĐ'.'' & Điều 22, 51 & Sai\\
+\rowcolor{schemaLight}Full LegalSCM & SUPPORTED & ``Sự kiện trước là `Chống trả rõ ràng quá mức cần thiết'.'' & Điều 22, 51 & Đúng\\
+\bottomrule
+\end{tabularx}}
+\end{table}
+
+Ví dụ này minh họa rõ vai trò của từng thành phần. Vanilla RAG chọn đúng nhãn nhưng trả lời sai nội dung: nó lặp lại sự kiện cầu nối thay vì tìm sự kiện trước đó, và trích dẫn Điều 126 không liên quan. Causal Path RAG đã có đủ hai quy tắc đúng và trích dẫn đúng Điều 22, 51, nhưng LLM vẫn kết luận ``không đủ căn cứ'' và chọn REJECT. Full LegalSCM nhận cùng 8 bằng chứng như Causal Path RAG, chỉ có thêm kết quả xác minh đã commit ($0{,}577\ge0{,}55$) trong prompt, và trả lời đúng. Như vậy truy xuất đúng là chưa đủ: bước xác minh biến bằng chứng đúng thành quyết định đúng.
+
+Ví dụ cũng cho thấy giới hạn của chỉ số Token-F1. Câu trả lời ``không đủ thông tin'' của Closed-book vẫn đạt Token-F1 36,67\% vì trùng nhiều từ với đáp án chuẩn (tên các sự kiện được nhắc lại trong câu hỏi). Câu trả lời sai của Causal Path RAG đạt 37,93\%, còn câu trả lời đúng của Full LegalSCM chỉ đạt 41,51\%. Khoảng cách nhỏ này giúp giải thích vì sao Answer F1 gần như không đổi giữa hai cấu hình cuối, dù Decision Accuracy khác nhau 8 điểm.
+
+\subsection{Nút thắt ở bước xếp hạng đường}
+
+Hình~\ref{fig:retrieval} trình bày kết quả truy xuất và đường suy luận. Causal Path RAG và Full LegalSCM dùng chung Bước 3 nên có cùng các chỉ số này.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  name=ax1, ybar, bar width=12pt, width=7.3cm, height=5.5cm,
+  ymin=0, ymax=100, ytick={0,25,50,75,100},
+  xtick={1,2,3}, xticklabels={Điều luật,Quy tắc,Sự kiện}, enlarge x limits=0.25,
+  axis x line*=bottom, axis y line*=left, ylabel={\%},
+  title={\footnotesize (a) Recall@5},
+  nodes near coords={\pgfmathprintnumber[fixed,fixed zerofill,precision=2]{\pgfplotspointmeta}},
+  nodes near coords style={font=\scriptsize},
+  legend style={font=\scriptsize,at={(0.5,-0.18)},anchor=north,legend columns=1,draw=none}]
+\addplot[fill=sysVan,draw=none] coordinates {(1,60.07)};
+\addplot[fill=sysCPR,draw=none] coordinates {(1,75.40) (2,71.20) (3,74.79)};
+\legend{Vanilla RAG,Causal Path RAG = Full}
+\end{axis}
+\begin{axis}[
+  at={(ax1.east)}, anchor=west, xshift=1.2cm,
+  ybar, bar width=14pt, width=6.5cm, height=5.5cm,
+  ymin=0, ymax=100, ytick={0,25,50,75,100},
+  xtick={1,2}, xticklabels={Exact Path,Edge F1}, enlarge x limits=0.5,
+  axis x line*=bottom, axis y line*=left,
+  title={\footnotesize (b) Đường suy luận (236 câu)},
+  nodes near coords={\pgfmathprintnumber[fixed,fixed zerofill,precision=2]{\pgfplotspointmeta}},
+  nodes near coords style={font=\scriptsize},
+  legend style={font=\scriptsize,at={(0.5,-0.18)},anchor=north,legend columns=1,draw=none}]
+\addplot[fill=stepRetrieve,draw=none] coordinates {(1,38.56) (2,58.19)};
+\addplot[fill=stepRetrieve!35,draw=stepRetrieve] coordinates {(1,75.42) (2,79.80)};
+\legend{Top-1,Oracle (chẩn đoán)}
+\end{axis}
+\end{tikzpicture}
+\caption{Kết quả truy xuất (a) và đường suy luận (b)}
+\label{fig:retrieval}
+\end{figure}
+
+\textbf{Về truy xuất căn cứ}, Bước 3 đạt Article Recall@5 75,40\%, cao hơn Vanilla RAG (60,07\%) 15,33 điểm. MRR điều luật là 82,87\% so với 72,84\% của Vanilla RAG. Bước 3 còn cung cấp các đơn vị mà Vanilla RAG không có: Rule Recall@5 71,20\% (MRR 78,12\%) và Event Recall@5 74,79\% (MRR 80,42\%).
+
+\textbf{Về đường suy luận}, đường chuẩn có trong tập ứng viên ở 75,42\% số câu (Oracle Exact Path), nhưng chỉ đứng đầu ở 38,56\% (Top-1 Exact Path), thấp hơn 36,86 điểm. Edge F1 cũng giảm từ 79,80\% (Oracle) xuống 58,19\% (Top-1). Như vậy đường phù hợp thường đã được truy xuất nhưng chưa được xếp đầu. Xếp hạng đường là nút thắt chính của Bước 3. Kết quả này cũng giải thích vì sao cổng commit quan trọng: bộ xác minh chỉ commit khi đường chính hợp lệ theo quy tắc, nên các đường xếp đầu sai không trở thành quyết định có thẩm quyền.
+
+\subsection{Chi phí thời gian}
+
+Hình~\ref{fig:time} biểu diễn quan hệ giữa thời gian xử lý trung bình và Decision Accuracy. Full LegalSCM mất trung bình 3,238 giây/câu (trung vị 3,118 giây), so với 1,947 giây (trung vị 1,795 giây) của Causal Path RAG, tức chậm hơn khoảng 66\%. Toàn bộ 250 câu của Full LegalSCM chạy trong 956,75 giây, khoảng 16 phút. Một phần chi phí đến từ việc Bước 4 nạp lại đồ thị và bộ nhớ cho từng câu. Chi phí này có thể giảm bằng cách nạp tài nguyên một lần cho cả lượt chạy.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=12cm, height=6.8cm, clip=false,
+  xmin=0, xmax=3.7, ymin=0, ymax=108, xtick={0,1,2,3}, ytick={0,25,50,75,100},
+  xlabel={Thời gian trung bình (giây/câu)}, ylabel={Decision Accuracy (\%)},
+  axis x line*=bottom, axis y line*=left]
+\addplot[only marks,mark=*,mark size=3pt,color=sysCBa] coordinates {(1.031,4.40)};
+\addplot[only marks,mark=*,mark size=3pt,color=sysCBf] coordinates {(0.900,9.20)};
+\addplot[only marks,mark=*,mark size=3pt,color=sysVan] coordinates {(2.369,55.20)};
+\addplot[only marks,mark=*,mark size=3pt,color=sysCPR] coordinates {(1.947,88.80)};
+\addplot[only marks,mark=*,mark size=3.4pt,color=sysFull] coordinates {(3.238,96.80)};
+\node[font=\footnotesize,anchor=west] at (axis cs:1.10,2.5) {Closed-book (abstain)};
+\node[font=\footnotesize,anchor=west] at (axis cs:0.98,14) {Closed-book (forced)};
+\node[font=\footnotesize,anchor=west] at (axis cs:2.45,55.2) {Vanilla RAG};
+\node[font=\footnotesize,anchor=east] at (axis cs:1.88,88.8) {Causal Path RAG};
+\node[font=\footnotesize\bfseries,anchor=south east] at (axis cs:3.35,99.5) {Full LegalSCM};
+\draw[-{Latex[length=1.8mm]},line width=0.7pt,schemaNavy] (axis cs:2.0,89.4) -- (axis cs:3.18,96.4);
+\node[font=\footnotesize,anchor=north,text=schemaNavy] at (axis cs:2.75,89.5) {+1,29 giây; +8,0 điểm};
+\end{axis}
+\end{tikzpicture}
+\caption{Đánh đổi giữa thời gian xử lý và Decision Accuracy}
+\label{fig:time}
+\end{figure}
+
+\subsection{Tóm tắt chương}
+
+Thực nghiệm trên 250 câu hỏi cho thấy Full LegalSCM đạt Decision Accuracy 96,80\%, cao hơn Causal Path RAG 8,0 điểm với ý nghĩa thống kê ($p$ Holm $=0{,}0011$). Lợi ích đến từ việc bộ xác minh sửa các lần LLM bác bỏ nhầm những câu được luật hỗ trợ, tập trung ở route FACTUAL và DIRECT. Mọi quyết định đã commit đều đúng, và cả 8 lỗi còn lại xảy ra khi Bước 3 không tìm được đường chính. Câu trả lời và trích dẫn tốt hơn rõ rệt so với closed-book và Vanilla RAG nhưng chưa khác biệt có ý nghĩa so với Causal Path RAG. Nút thắt còn lại là bước xếp hạng đường, với khoảng cách 36,86 điểm giữa Top-1 và Oracle Exact Path.

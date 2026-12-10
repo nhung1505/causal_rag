@@ -1,0 +1,99 @@
+% ============================================================
+% CHƯƠNG 1. MỞ ĐẦU
+% ============================================================
+\chapterheading{1}{MỞ ĐẦU}
+
+\subsection{Bối cảnh và động lực nghiên cứu}
+
+Mô hình ngôn ngữ lớn (LLM) đã đạt kết quả tốt trên nhiều bài toán hỏi đáp và hiện được thử nghiệm rộng rãi trong các lĩnh vực chuyên môn, trong đó có pháp luật. Tuy vậy, hỏi đáp pháp luật có những yêu cầu mà câu trả lời trôi chảy chưa đáp ứng được. Một câu trả lời pháp lý đáng tin cậy phải đồng thời dựa vào đúng điều luật thành văn và có chuỗi lập luận truy vết được: từ điều kiện luật định, qua các sự kiện pháp lý trung gian, đến hệ quả pháp lý. Nếu thiếu một trong hai yêu cầu, người dùng không thể kiểm tra vì sao hệ thống đi đến kết luận, và một lỗi nhỏ ở bước trung gian có thể dẫn đến kết luận sai về trách nhiệm hình sự.
+
+Sinh tăng cường truy xuất (Retrieval-Augmented Generation, RAG) là hướng tiếp cận phổ biến để giảm hiện tượng mô hình ``bịa'' thông tin. RAG truy xuất các đoạn văn liên quan từ kho tri thức bên ngoài rồi đưa chúng vào ngữ cảnh của LLM trước khi sinh câu trả lời \cite{lewis2020retrieval,gao2024ragsurvey}. Cách làm này giúp câu trả lời có căn cứ hơn, nhưng hầu hết hệ thống RAG xem các đoạn văn được truy xuất là các đơn vị độc lập. Chúng không biểu diễn tường minh việc hệ quả của điều luật này trở thành điều kiện của điều luật khác. Trong khi đó, nhiều câu hỏi pháp luật có bản chất đa bước. Chẳng hạn, để biết một hành vi chống trả quá mức có làm phát sinh tình tiết giảm nhẹ hay không, cần nối Điều 22 (vượt quá giới hạn phòng vệ chính đáng) với Điều 51 (các tình tiết giảm nhẹ trách nhiệm hình sự) của Bộ luật Hình sự (BLHS). Truy xuất đúng hai điều luật chưa bảo đảm mô hình nối chúng đúng thứ tự và đúng ngữ nghĩa.
+
+Các nghiên cứu về hỏi đáp đa bước đã chỉ ra rằng mô hình có thể đưa ra đáp án đúng nhờ ``đi tắt'', tức là không thực sự sử dụng chuỗi bằng chứng liên kết \cite{yang2018hotpotqa,trivedi2022musique,guo2023counterfactual}. Các hướng RAG trên đồ thị và RAG nhân quả tổ chức bằng chứng theo quan hệ giữa thực thể hoặc sự kiện \cite{edge2024graphrag,sun2024thinkongraph,wang2025causalrag,parekh2025ccrag}. Tuy nhiên, việc một nút đạt được từ nút khác trên đồ thị không tự xác định ngữ nghĩa quy tắc pháp luật: một hệ quả chỉ phát sinh khi mọi điều kiện của quy tắc được thỏa, và một sự kiện trung gian có cần thiết hay không phải được trả lời bằng can thiệp lên cơ chế sinh ra nó, chứ không chỉ bằng việc xóa nút khỏi đồ thị \cite{pearl2009causality}.
+
+Từ những quan sát trên, luận văn nghiên cứu cách kết hợp đồ thị nhân quả pháp lý và suy luận phản thực trong RAG để cải thiện hỏi đáp đa bước. Miền ứng dụng được chọn là BLHS Việt Nam, một văn bản có cấu trúc chặt chẽ và nhiều quan hệ điều kiện--hệ quả liên điều.
+
+\subsection{Ví dụ minh họa}
+\label{sec:running_example}
+
+Luận văn dùng một câu hỏi thật trong benchmark làm ví dụ xuyên suốt. Câu hỏi \exid{} thuộc loại suy luận ngược hai bước:
+
+\begin{quote}
+\textit{``Kết quả `Có tình tiết giảm nhẹ trách nhiệm hình sự' trong chain này bắt nguồn từ sự kiện nào trước khi đi qua bước `Vượt quá giới hạn phòng vệ chính đáng'?''}
+\end{quote}
+
+Đáp án chuẩn là sự kiện \textit{Chống trả rõ ràng quá mức cần thiết}. Chuỗi suy luận đi qua hai quy tắc: quy tắc 47 trích từ Điều 22 nối \textit{Chống trả rõ ràng quá mức cần thiết} với \textit{Vượt quá giới hạn phòng vệ chính đáng}, và quy tắc 106 trích từ Điều 51 nối sự kiện này với \textit{Có tình tiết giảm nhẹ trách nhiệm hình sự} (Hình~\ref{fig:running_example}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+  \node[evnode=stepGraph,text width=3.2cm,dashed,line width=0.9pt] (a) at (0,0) {Chống trả rõ ràng\\quá mức cần thiết};
+  \node[bridgenode=stepGraph,text width=3.2cm] (b) at (5.4,0) {Vượt quá giới hạn\\phòng vệ chính đáng};
+  \node[evnode=stepGraph,text width=3.2cm] (c) at (10.8,0) {Có tình tiết giảm nhẹ\\trách nhiệm hình sự};
+  \draw[causes=stepGraph] (a) -- node[above=1pt,font=\footnotesize]{rule 47 $\cdot$ Điều 22} (b);
+  \draw[causes=stepGraph] (b) -- node[above=1pt,font=\footnotesize]{rule 106 $\cdot$ Điều 51} (c);
+  \node[tag,below=2pt of a] {\textbf{đáp án cần tìm}};
+  \node[tag,below=2pt of b] {sự kiện cầu nối};
+  \node[tag,below=2pt of c] {điểm xuất phát của câu hỏi};
+\end{tikzpicture}
+\caption{Chuỗi suy luận hai bước của câu hỏi \exid}
+\label{fig:running_example}
+\end{figure}
+
+Câu hỏi này khó vì ba lý do. Thứ nhất, nó hỏi ngược từ hệ quả về điều kiện ban đầu. Thứ hai, nó đòi hỏi nối hai điều luật nằm ở hai phần khác nhau của BLHS. Thứ ba, sự kiện cầu nối \textit{Vượt quá giới hạn phòng vệ chính đáng} không phải là đáp án nhưng bắt buộc phải đi qua. Khi không có bằng chứng, Qwen3-8B trả lời ``Không đủ thông tin để xác định sự kiện trước bước `Vượt quá giới hạn phòng vệ chính đáng''' và chọn nhãn \labUnc. Mục~\ref{sec:ch4_example} sẽ cho thấy cả Vanilla RAG và Causal Path RAG cũng chưa trả lời đúng câu hỏi này, còn LegalSCM-RAG trả lời đúng nhờ bước xác minh.
+
+\subsection{Phát biểu bài toán}
+
+Bài toán được phát biểu như sau. Đầu vào gồm câu hỏi pháp lý $q$, đồ thị có hướng $G=(V,E)$ trong đó mỗi nút là một sự kiện pháp lý đã chuẩn hóa và mỗi cạnh tóm tắt một hoặc nhiều quy tắc, cùng tập quy tắc $\mathcal R$ xác định ngữ nghĩa suy luận. Hệ thống cần học hoặc xây dựng ánh xạ
+\begin{equation}
+f:\ (q,G,\mathcal R)\ \longrightarrow\ (P^{*},\,z,\,\mathcal E^{*},\,a,\,C),
+\label{eq:task}
+\end{equation}
+trong đó $P^{*}=v_0\xrightarrow{r_1}v_1\cdots\xrightarrow{r_h}v_h$ là đường suy luận chính, $z$ là quyết định, $\mathcal E^{*}$ là tập bằng chứng được dùng để sinh câu trả lời, $a$ là câu trả lời bằng ngôn ngữ tự nhiên và $C$ là tập điều luật được trích dẫn. Nói cách khác, hệ thống phải trả về cả chuỗi lập luận và quyết định đã kiểm chứng, không chỉ một câu trả lời.
+
+Quyết định $z$ nhận một trong ba nhãn:
+\begin{itemize}
+  \item \labSup: luật, thông qua đồ thị và tập quy tắc, hỗ trợ quan hệ được hỏi;
+  \item \labRej: bác bỏ khẳng định rằng quan hệ là ``trực tiếp'' hoặc rằng có thể ``bỏ qua'' bước trung gian, khi luật chỉ hỗ trợ chuỗi gián tiếp $A\to B\to C$;
+  \item \labUnc: không đủ căn cứ để kết luận, tương ứng với việc hệ thống từ chối trả lời.
+\end{itemize}
+
+Cần lưu ý rằng các cạnh ``nhân quả'' trong luận văn là quan hệ phụ thuộc quy phạm trích từ văn bản luật. Chúng không phải là hiệu ứng nhân quả được ước lượng từ dữ liệu quan sát.
+
+\subsection{Mục tiêu và câu hỏi nghiên cứu}
+
+Mục tiêu tổng quát của luận văn là xây dựng và đánh giá một framework RAG cho hỏi đáp pháp luật đa bước tiếng Việt, trong đó bằng chứng được tổ chức thành đường suy luận nhân quả và quyết định cuối được xác minh bằng mô hình quy tắc có hỗ trợ can thiệp phản thực. Mục tiêu này được cụ thể hóa thành bốn câu hỏi nghiên cứu:
+
+\begin{itemize}
+  \item \textbf{RQ1 -- Truy xuất có cấu trúc.} Truy xuất trên quy tắc, sự kiện và đường dẫn có tìm đúng căn cứ pháp lý tốt hơn truy xuất điều luật thô (Vanilla RAG) không?
+  \item \textbf{RQ2 -- Đường suy luận đa bước.} Truy xuất theo đường dẫn nhân quả có chọn đúng chuỗi suy luận nhiều bước không?
+  \item \textbf{RQ3 -- Xác minh chọn lọc.} Bước xác minh LegalSCM (factual, cạnh trực tiếp, $do(X_m=0)$) có cải thiện quyết định so với chỉ truy xuất đường dẫn không, và lợi ích đến từ loại xác minh nào?
+  \item \textbf{RQ4 -- Hiệu quả đầu--cuối.} Câu trả lời và trích dẫn có tốt hơn LLM closed-book, Vanilla RAG và Causal Path RAG không?
+\end{itemize}
+
+\subsection{Đối tượng và phạm vi nghiên cứu}
+
+Đối tượng nghiên cứu là các phương pháp kết hợp truy xuất, đồ thị nhân quả và suy luận quy tắc cho hỏi đáp đa bước. Phạm vi của luận văn được giới hạn như sau:
+
+\begin{itemize}
+  \item \textbf{Dữ liệu:} Văn bản hợp nhất số 135/VBHN-VPQH của BLHS \cite{blhs2025}, gồm 406 điều có nội dung.
+  \item \textbf{Mô hình:} Qwen3-8B chạy cục bộ qua Ollama cho cả trích xuất quy tắc và sinh câu trả lời; BGE-M3 \cite{chen2024bgem3} cho embedding.
+  \item \textbf{Đánh giá:} benchmark 250 câu hỏi đa bước được sinh từ đồ thị, có nhãn chuẩn về quyết định, quy tắc, sự kiện, đường và trích dẫn.
+  \item \textbf{Mô hình suy luận:} LegalSCM là mô hình quy tắc quy phạm tất định. Luận văn không thực hiện khám phá nhân quả từ dữ liệu và không có bước abduction đối với biến ngoại sinh.
+\end{itemize}
+
+Mục tiêu của luận văn không phải là xây dựng một hệ thống tư vấn pháp lý hoàn chỉnh. Kết quả thực nghiệm được hiểu là bằng chứng có kiểm soát về tác dụng của từng thành phần trong một thiết lập cụ thể.
+
+\subsection{Đóng góp của luận văn}
+
+Luận văn có ba nhóm đóng góp chính.
+
+\textbf{Về dữ liệu và tri thức}, luận văn xây dựng 2.884 quy tắc điều kiện--hệ quả từ 395 điều BLHS, một đồ thị nhân quả pháp lý dị thể gồm 5.134 nút và 14.420 cạnh, và một benchmark 250 câu hỏi đa bước có nhãn chuẩn về quy tắc, sự kiện, đường suy luận và trích dẫn.
+
+\textbf{Về phương pháp}, luận văn đề xuất LegalSCM-RAG, gồm (i) truy xuất và xếp hạng đường suy luận đa bước theo hướng câu hỏi; (ii) mô hình quy tắc ba giá trị biểu diễn dưới dạng incidence thưa, xử lý phép hội trong một quy tắc, phép tuyển thay thế giữa nhiều quy tắc và can thiệp cấu trúc $do(X_m=0)$; (iii) bộ xác minh phụ thuộc loại câu hỏi cùng cổng commit chọn lọc, chỉ cho bộ xác minh quyết định khi đủ điều kiện.
+
+\textbf{Về đánh giá}, luận văn so sánh có kiểm soát năm cấu hình dùng chung bộ sinh và prompt, kiểm định theo cặp bằng bootstrap, McNemar chính xác và phép đổi dấu ngẫu nhiên có hiệu chỉnh Holm, đồng thời kiểm toán chi tiết route xác minh, commit, abstention và can thiệp. Full LegalSCM đạt Decision Accuracy 96,80\%, cao hơn Causal Path RAG 8,0 điểm với $p$ hiệu chỉnh Holm bằng 0,0011.
+
+\subsection{Cấu trúc luận văn}
+
+Phần còn lại của luận văn gồm bốn chương. Chương 2 trình bày cơ sở lý thuyết về RAG, hỏi đáp đa bước, RAG trên đồ thị, mô hình nhân quả cấu trúc, logic ba giá trị và các nghiên cứu về hỏi đáp pháp luật, từ đó xác định khoảng trống nghiên cứu. Chương 3 mô tả phương pháp LegalSCM-RAG: dữ liệu, tiền xử lý, đồ thị, bộ nhớ, truy xuất đường dẫn, xác minh LegalSCM, cổng commit và bước sinh câu trả lời. Chương 4 trình bày benchmark, các cấu hình so sánh, chỉ số, kết quả và phân tích lỗi. Chương 5 trả lời các câu hỏi nghiên cứu, nêu hạn chế và hướng phát triển.

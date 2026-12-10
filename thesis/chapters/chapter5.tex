@@ -1,0 +1,58 @@
+% ============================================================
+% CHƯƠNG 5. KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN
+% ============================================================
+\chapterheading{5}{KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN}
+
+\subsection{Trả lời các câu hỏi nghiên cứu}
+
+\textbf{RQ1 -- Truy xuất có cấu trúc: có.} Truy xuất trên quy tắc, sự kiện và đường dẫn tìm đúng căn cứ pháp lý tốt hơn truy xuất điều luật thô. Article Recall@5 đạt 75,40\% so với 60,07\% của Vanilla RAG, và MRR điều luật đạt 82,87\% so với 72,84\%. Bước 3 còn cung cấp các đơn vị tri thức mịn hơn, với Rule Recall@5 71,20\% và Event Recall@5 74,79\%. Riêng việc thay ngữ cảnh điều luật thô bằng ngữ cảnh đường dẫn đã tăng Decision Accuracy 33,60 điểm.
+
+\textbf{RQ2 -- Đường suy luận đa bước: một phần.} Đường phù hợp có trong tập ứng viên ở 75,42\% số câu, nhưng chỉ đứng đầu ở 38,56\%. Bước truy xuất đường đã làm khá tốt việc \emph{tìm} đường, còn bước \emph{xếp hạng} đường là nút thắt. Cả 8 lỗi của Full LegalSCM đều xảy ra khi không có đường chính.
+
+\textbf{RQ3 -- Xác minh chọn lọc: có, đối với quyết định.} Trên cùng ngữ cảnh truy xuất, bước xác minh LegalSCM tăng Decision Accuracy 8,0 điểm (CI 95\% $[4{,}4;\,12{,}0]$, $p$ Holm $=0{,}0011$), Macro-F1 từ 76,30\% lên 91,67\%. Lợi ích đến từ route FACTUAL (21 câu) và route DIRECT (2 câu). Mọi quyết định đã commit đều đúng. Lợi ích riêng của can thiệp $do(X_m=0)$ chưa được tách ra, vì cả Full LegalSCM và Causal Path RAG đều đúng 7/7 câu can thiệp.
+
+\textbf{RQ4 -- Hiệu quả đầu--cuối: có so với closed-book và Vanilla RAG, chưa so với Causal Path RAG.} Full LegalSCM đạt Answer F1 37,60\% so với 15,08\% và 18,44\% của hai cấu hình closed-book và 28,18\% của Vanilla RAG. Citation F1 đạt 58,89\% so với 0,00\%, 0,27\% và 50,75\%. Các khác biệt này có ý nghĩa thống kê khi xem mỗi câu là một quan sát ($p$ Holm $\le0{,}0096$). Khi tính theo cụm chuỗi suy luận, riêng khác biệt Citation F1 so với Vanilla RAG không còn ý nghĩa ($p$ Holm $=0{,}060$), còn mức tăng Decision Accuracy so với Causal Path RAG vẫn có ý nghĩa ($p$ Holm $=0{,}0050$). So với Causal Path RAG, khác biệt về Answer F1, ROUGE-L và Citation F1 đều không có ý nghĩa ($p$ Holm $=1{,}0$).
+
+\subsection{Thảo luận}
+
+Kết quả cho thấy ba điều về vai trò của đồ thị nhân quả và suy luận phản thực trong RAG.
+
+\textbf{Thứ nhất, cấu trúc của ngữ cảnh quan trọng hơn lượng ngữ cảnh.} Vanilla RAG và Causal Path RAG dùng cùng bộ sinh, cùng embedding và cùng ngân sách ngữ cảnh. Khác biệt 33,60 điểm Decision Accuracy giữa hai cấu hình đến từ việc ngữ cảnh được tổ chức thành quy tắc, sự kiện và đường có hướng, thay vì điều luật thô.
+
+\textbf{Thứ hai, LLM cần được ``cho phép'' kết luận khi bằng chứng đã đủ.} Ví dụ \exid{} cho thấy Causal Path RAG có đủ hai quy tắc đúng nhưng LLM vẫn kết luận ``không đủ căn cứ''. Ma trận nhầm lẫn cho thấy hiện tượng này không cá biệt: Causal Path RAG bác bỏ nhầm 23 câu được luật hỗ trợ. Bộ xác minh đưa ra một kết luận hình thức đã kiểm tra từng bước, và khi kết luận này được commit, LLM diễn đạt đúng. Đây là lý do bước xác minh cải thiện quyết định mà không cần thay đổi bộ sinh.
+
+\textbf{Thứ ba, tính chọn lọc là yếu tố then chốt.} Cổng commit chỉ trao thẩm quyền cho bộ xác minh khi đường chính hợp lệ theo quy tắc. Trên 230 câu commit, độ chính xác là 100\%. Trên 20 câu không commit, hệ thống quay về hành vi của Causal Path RAG thay vì ép ra quyết định hình thức thiếu căn cứ. Thiết kế này giữ được lợi ích của suy luận hình thức mà không làm hệ thống kém đi ở những câu bộ xác minh không xử lý được.
+
+Mặt khác, kết quả cũng cho thấy cải thiện quyết định chưa chuyển thành cải thiện văn bản. Token-F1 và ROUGE-L đo độ trùng từ, nên một câu trả lời sai nhưng nhắc lại tên các sự kiện vẫn đạt điểm gần với câu trả lời đúng. Ngoài ra, LLM có thể diễn đạt khác nhau cho cùng một quyết định. Cần chỉ số đánh giá tính đúng của nội dung, ví dụ khớp sự kiện đáp án, và cơ chế buộc câu trả lời nhất quán với quyết định.
+
+\subsection{Hạn chế và các mối đe dọa tính hợp lệ}
+
+\textbf{Tính hợp lệ nội tại.} Câu hỏi được sinh từ chính đồ thị và nguồn có cấu trúc mà hệ thống truy xuất. Do đó thực nghiệm đo khả năng tìm và dùng đúng tri thức đã có trong đồ thị, không đo khả năng xử lý câu hỏi pháp lý tự nhiên. Benchmark chưa được chuyên gia pháp luật rà soát.
+
+\textbf{Tính hợp lệ bên ngoài.} Thực nghiệm chỉ dùng BLHS và 250 câu sinh từ đồ thị. Con số 96,80\% là bằng chứng nội tại có kiểm soát, chưa phải năng lực tư vấn pháp lý. Kết quả có thể khác với văn bản luật khác hoặc với câu hỏi do người dùng thật đặt ra.
+
+\textbf{Kết luận thống kê.} Benchmark chỉ có 20 mẫu âm và 7 câu can thiệp, lớp lệch 230/20 và không có mẫu chuẩn \labUnc. Số câu can thiệp quá ít để đánh giá riêng lợi ích của $do(X_m=0)$, và khả năng từ chối trả lời đúng lúc chưa được đánh giá. Mỗi cấu hình mới được chạy một lần với seed 42.
+
+\textbf{Tính hợp lệ cấu trúc.} Mỗi quy tắc hiện chỉ có một tiền đề dương, không có quy tắc hội và không có ngoại lệ. Vì vậy phép hội trong biểu diễn incidence chưa được kiểm chứng bằng thực nghiệm. LegalSCM là mô hình quy tắc tất định: nó không khám phá quan hệ nhân quả từ dữ liệu và không có bước abduction.
+
+\textbf{Ngữ nghĩa của tình thái pháp lý.} Bước chuẩn hóa sự kiện đã gộp một số cặp ``có thể được'' và ``được'' vào cùng một sự kiện. Thông tin tình thái được lưu ở trường phụ nhưng LegalSCM không dùng nó khi kích hoạt quy tắc. Hệ quả là một khả năng pháp lý (ví dụ ``có thể được miễn'') có thể được dùng như một sự kiện chắc chắn ở bước tiếp theo. Cần xử lý vấn đề này trước khi dùng đồ thị cho suy luận pháp lý thực tế.
+
+\textbf{Khả năng tái lập.} Bước rà soát và gán tình thái để tạo bộ quy tắc cuối được thực hiện ngoài mã nguồn đã lưu. Dấu vân tay cấu hình của bộ chạy thực nghiệm chưa bao gồm mã băm của dữ liệu, phiên bản mô hình và mã nguồn. Kho mã cũng chưa có tệp khai báo môi trường.
+
+\subsection{Hướng phát triển}
+
+Từ các hạn chế trên, luận văn đề xuất các hướng phát triển sau:
+\begin{itemize}
+  \item \textbf{Mở rộng benchmark:} bổ sung câu hỏi can thiệp, quy tắc nhiều tiền đề, mẫu âm và mẫu \labUnc; xây dựng câu hỏi do chuyên gia viết hoặc rà soát, nằm ngoài đồ thị.
+  \item \textbf{Cải thiện xếp hạng đường và grounding:} học trọng số xếp hạng từ dữ liệu, hoặc dùng bộ xếp hạng lại dựa trên LLM, để thu hẹp khoảng cách 36,86 điểm giữa Top-1 và Oracle Exact Path, đặc biệt ở câu suy luận ngược.
+  \item \textbf{Nhất quán giữa câu trả lời và quyết định:} kiểm tra câu trả lời sinh ra có khớp với quyết định và sự kiện đáp án hay không; bổ sung chỉ số đánh giá nội dung thay cho chỉ số trùng từ.
+  \item \textbf{Biểu diễn tình thái và ngoại lệ:} đưa tình thái (``có thể'', ``phải'') và các ngoại lệ luật định vào mô hình quy tắc, tận dụng khả năng biểu diễn literal âm và ngoại lệ đã có trong formulation.
+  \item \textbf{Giảm chi phí:} nạp đồ thị và bộ nhớ một lần cho cả lượt chạy thay vì cho từng câu.
+  \item \textbf{Mở rộng miền:} áp dụng cho các văn bản luật khác như Bộ luật Dân sự, Bộ luật Tố tụng hình sự, và đánh giá với người dùng là chuyên gia.
+\end{itemize}
+
+\subsection{Kết luận}
+
+Luận văn đã đề xuất LegalSCM-RAG, một framework hỏi đáp pháp luật đa bước tiếng Việt kết hợp đồ thị nhân quả pháp lý và suy luận phản thực trong RAG. Framework truy xuất đường suy luận nhân quả theo hướng câu hỏi, xác minh đường chính bằng mô hình quy tắc ba giá trị có hỗ trợ phép hội, phép tuyển và can thiệp cấu trúc, rồi chỉ chuyển quyết định đã xác minh sang bước sinh khi một cổng commit có kiểm toán được thỏa. Luận văn cũng xây dựng bộ dữ liệu gồm 2.884 quy tắc, một đồ thị 5.134 nút và một benchmark 250 câu hỏi đa bước từ BLHS.
+
+Trên benchmark này, Full LegalSCM đạt Decision Accuracy 96,80\%, cao hơn Causal Path RAG 8,0 điểm với ý nghĩa thống kê, và mọi quyết định đã commit đều đúng. Câu trả lời và trích dẫn được cải thiện rõ so với closed-book và Vanilla RAG nhưng chưa khác biệt có ý nghĩa so với Causal Path RAG, và lợi ích riêng của can thiệp $do(X_m=0)$ chưa được xác lập. Kết quả cho thấy việc tổ chức bằng chứng thành đường nhân quả và kiểm chứng đường đó bằng ngữ nghĩa quy tắc hình thức là một hướng khả thi để làm cho hỏi đáp pháp luật trên LLM có căn cứ và truy vết được hơn.

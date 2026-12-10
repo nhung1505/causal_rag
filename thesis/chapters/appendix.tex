@@ -1,0 +1,114 @@
+% ---------------------------------------------------------------
+% PHỤ LỤC
+% ---------------------------------------------------------------
+\newpage
+\section*{PHỤ LỤC}
+\phantomsection\addcontentsline{toc}{section}{\numberline{}PHỤ LỤC}
+\setcounter{section}{0}
+\renewcommand{\thesection}{\Alph{section}}
+\setcounter{table}{0}
+
+\refstepcounter{section}
+\subsection*{A. Kiểm định theo cặp đầy đủ}
+\addcontentsline{toc}{subsection}{A. Kiểm định theo cặp đầy đủ}
+
+Bảng~\ref{tab:app_signif} trình bày đầy đủ các phép kiểm định theo cặp với Full LegalSCM làm hệ thống tham chiếu. Giá trị dương của $\Delta$ nghĩa là Full LegalSCM cao hơn. Decision Accuracy được kiểm định bằng McNemar chính xác; các chỉ số còn lại được kiểm định bằng 5.000 phép đổi dấu ngẫu nhiên theo cặp; khoảng tin cậy được ước lượng bằng bootstrap 5.000 mẫu; giá trị $p$ được hiệu chỉnh Holm. Số cặp bất đồng (Full đúng, so sánh sai / Full sai, so sánh đúng) về Decision Accuracy là 231/0 với Closed-book (abstain), 219/0 với Closed-book (forced), 107/3 với Vanilla RAG và 23/3 với Causal Path RAG.
+
+\begin{table}[H]
+\centering
+\caption{Kiểm định theo cặp đầy đủ (tham chiếu: Full LegalSCM)}
+\label{tab:app_signif}
+{\small
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{@{}l l r c r@{}}
+\toprule
+\textbf{So với} & \textbf{Chỉ số} & \textbf{$\Delta$ (điểm)} & \textbf{CI 95\%} & \textbf{$p$ Holm}\\
+\midrule
+Closed-book (abstain) & Decision Acc. & +92,40 & $[89{,}20;\,95{,}60]$ & $<0{,}001$\\
+ & Answer F1 & +22,52 & $[19{,}07;\,26{,}17]$ & 0,0024\\
+ & ROUGE-L & +23,72 & $[20{,}26;\,27{,}19]$ & 0,0024\\
+ & Citation F1 & +58,89 & $[54{,}27;\,63{,}49]$ & 0,0024\\
+\addlinespace[3pt]
+Closed-book (forced) & Decision Acc. & +87,60 & $[83{,}60;\,91{,}60]$ & $<0{,}001$\\
+ & Answer F1 & +19,16 & $[15{,}93;\,22{,}30]$ & 0,0024\\
+ & ROUGE-L & +20,73 & $[17{,}66;\,23{,}86]$ & 0,0024\\
+ & Citation F1 & +58,62 & $[54{,}18;\,63{,}13]$ & 0,0024\\
+\addlinespace[3pt]
+Vanilla RAG & Decision Acc. & +41,60 & $[35{,}20;\,48{,}00]$ & $<0{,}001$\\
+ & Answer F1 & +9,42 & $[6{,}26;\,12{,}61]$ & 0,0024\\
+ & ROUGE-L & +11,23 & $[8{,}14;\,14{,}39]$ & 0,0024\\
+ & Citation F1 & +8,14 & $[2{,}82;\,13{,}56]$ & 0,0096\\
+\addlinespace[3pt]
+\rowcolor{schemaLight}Causal Path RAG & Decision Acc. & +8,00 & $[4{,}40;\,12{,}00]$ & 0,0011\\
+ & Answer F1 & +0,33 & $[-1{,}19;\,1{,}85]$ & 1,0\\
+ & ROUGE-L & +0,52 & $[-0{,}95;\,2{,}00]$ & 1,0\\
+ & Citation F1 & +0,47 & $[-1{,}00;\,1{,}95]$ & 1,0\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\refstepcounter{section}
+\subsection*{B. Answer F1 theo loại câu hỏi}
+\addcontentsline{toc}{subsection}{B. Answer F1 theo loại câu hỏi}
+
+Bảng~\ref{tab:app_f1_type} trình bày Token-F1 của câu trả lời theo loại câu hỏi, được tổng hợp từ \code{system\_comparison\_by\_sample.csv}.
+
+\begin{table}[H]
+\centering
+\caption{Answer Token-F1 theo loại câu hỏi (đơn vị \%)}
+\label{tab:app_f1_type}
+{\small
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{@{}l r rrrrr@{}}
+\toprule
+\textbf{Loại câu hỏi} & \textbf{$n$} & \textbf{CB-abs.} & \textbf{CB-for.} & \textbf{Vanilla} & \textbf{CPR} & \textbf{Full}\\
+\midrule
+Đa bước xuôi & 70 & 10,54 & 10,35 & 21,21 & 24,99 & 24,97\\
+Suy luận ngược & 45 & 21,93 & 23,05 & 20,77 & 18,09 & 18,39\\
+Sự kiện cầu nối & 40 & 20,95 & 22,72 & 31,90 & 60,45 & 61,72\\
+Giải thích chuỗi & 35 & 11,07 & 27,27 & 56,98 & 69,03 & 74,99\\
+Có/không -- khẳng định & 20 & 2,47 & 7,52 & 18,34 & 14,06 & 10,49\\
+Có/không -- phản ví dụ & 20 & 22,76 & 23,16 & 26,28 & 34,24 & 27,79\\
+Hội tụ & 10 & 16,34 & 14,64 & 27,84 & 34,41 & 37,19\\
+Cầu nối/hội tụ (dự phòng) & 6 & 14,73 & 25,69 & 6,60 & 75,18 & 78,20\\
+Rẽ nhánh & 4 & 16,10 & 17,39 & 36,23 & 39,54 & 31,13\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Answer F1 của Full LegalSCM thấp hơn Causal Path RAG ở các loại có/không và rẽ nhánh, dù Decision Accuracy cao hơn hoặc bằng. Điều này cho thấy Token-F1 chưa phản ánh tốt tính đúng của quyết định, như đã thảo luận ở Chương 5.
+
+\refstepcounter{section}
+\subsection*{C. Lệnh tái lập thực nghiệm}
+\addcontentsline{toc}{subsection}{C. Lệnh tái lập thực nghiệm}
+
+Các lệnh dưới đây được chạy từ thư mục gốc của mã nguồn. Môi trường cần Python, các thư viện networkx, pandas, numpy, sentence-transformers, faiss-cpu, rouge-score, và Ollama với mô hình \code{qwen3:8b}.
+
+{\footnotesize
+\begin{verbatim}
+# Pha ngoại tuyến (dùng bộ quy tắc đã chuẩn hóa)
+python 1_build_legal_causal_graph.py \
+    --input data/blhs_rules_final_all_normalized.json
+python 2_build_causal_memory.py \
+    --input data/blhs_rules_final_all_normalized.json \
+    --graph data/legal_causal_knowledge_graph.graphml \
+    --model BAAI/bge-m3
+
+# Chạy các cấu hình dưới cùng hợp đồng sinh
+python 10_generate_system_baselines.py --mode llm_only --model qwen3:8b
+python 10_generate_system_baselines.py --mode vanilla_rag --model qwen3:8b
+python 10_generate_system_baselines.py --mode causal_path_rag --model qwen3:8b
+python 10_generate_system_baselines.py --mode full_legal_scm --model qwen3:8b
+
+# So sánh theo cặp và kiểm định thống kê
+python 11_compare_system_baselines.py \
+  --predictions \
+    llm_only=<...>/llm_only_qwen3_8b_predictions.json \
+    vanilla_rag=<...>/vanilla_rag_qwen3_8b_predictions.json \
+    causal_path_rag=<...>/causal_path_rag_qwen3_8b_predictions.json \
+    full_legal_scm=<...>/full_legal_scm_qwen3_8b_predictions.json \
+  --reference full_legal_scm --require-complete-success
+\end{verbatim}}
+
+Biến thể Closed-book (forced) dùng \code{--mode llm\_only} với chính sách quyết định nhị phân, và được đưa vào bộ so sánh với tùy chọn \code{--allow-contract-mismatch}. Tham số đầy đủ của từng lượt chạy được lưu trong các tệp \code{data\/baselines\/*\_run\_log.json}. Kết quả so sánh được lưu trong \code{evaluation\_results\/system\_level\_comparison\_v2\/}.

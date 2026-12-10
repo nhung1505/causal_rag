@@ -1,0 +1,27 @@
+% ---------------------------------------------------------------
+% TÓM TẮT
+% ---------------------------------------------------------------
+\section*{TÓM TẮT LUẬN VĂN}
+\phantomsection\addcontentsline{toc}{section}{\numberline{}TÓM TẮT LUẬN VĂN}
+
+Mô hình ngôn ngữ lớn (LLM) có thể trả lời câu hỏi pháp luật một cách trôi chảy, nhưng câu trả lời đáng tin cậy còn cần hai điều kiện: căn cứ vào đúng điều luật và có chuỗi suy luận truy vết được từ điều kiện, qua các sự kiện trung gian, đến hệ quả pháp lý. Sinh tăng cường truy xuất (RAG) bổ sung bằng chứng trước bước sinh, song các hệ thống RAG phổ biến xem mỗi đoạn văn là một đơn vị độc lập và không biểu diễn tường minh quan hệ điều kiện--hệ quả nhiều bước. Luận văn đề xuất LegalSCM-RAG, một framework hỏi đáp pháp luật đa bước tiếng Việt kết hợp đồ thị nhân quả pháp lý với suy luận phản thực trên mô hình quy tắc ba giá trị.
+
+LegalSCM-RAG gồm hai pha. Ở pha ngoại tuyến, 406 điều của Bộ luật Hình sự được chuyển thành 2.884 quy tắc điều kiện--hệ quả bằng Qwen3-8B, các cách diễn đạt khác nhau được chuẩn hóa thành 1.814 sự kiện, rồi dựng thành đồ thị dị thể 5.134 nút, 14.420 cạnh và bộ nhớ vector 4.698 phần tử (BGE-M3, FAISS). Ở pha trực tuyến, hệ thống truy xuất và xếp hạng đường suy luận theo hướng câu hỏi, xác minh đường chính bằng mô hình LegalSCM (ngữ nghĩa điểm bất động ba giá trị, biểu diễn incidence thưa cho phép hội trong một quy tắc và phép tuyển giữa các quy tắc, can thiệp cấu trúc $do(X_m=0)$ tách biệt với phép xóa nút tô-pô), rồi chỉ chuyển quyết định của bộ xác minh sang bước sinh khi một cổng commit có kiểm toán được thỏa mãn.
+
+Thực nghiệm được tiến hành trên benchmark 250 câu hỏi đa bước sinh từ đồ thị, so sánh có kiểm soát năm cấu hình dùng chung bộ sinh, prompt và tham số giải mã. Full LegalSCM đạt Decision Accuracy 96,80\%, Balanced Accuracy 98,26\% và Macro-F1 91,67\%, cao hơn Causal Path RAG 8,0 điểm Decision Accuracy (CI 95\% $[4{,}4;\,12{,}0]$, McNemar chính xác, $p$ hiệu chỉnh Holm $=0{,}0011$) và cao hơn Vanilla RAG 41,6 điểm. Mọi quyết định đã commit đều đúng; cả 8 lỗi còn lại xảy ra khi bước truy xuất không tìm được đường chính. Answer F1, ROUGE-L và Citation F1 cao hơn rõ rệt so với closed-book và Vanilla RAG, nhưng không khác biệt có ý nghĩa so với Causal Path RAG. Luận văn cũng chỉ ra các giới hạn: benchmark sinh từ chính đồ thị nên chủ yếu đo tính hợp lệ nội tại, dữ liệu hiện chưa có quy tắc nhiều tiền đề, và số câu hỏi can thiệp (7 câu) chưa đủ để tách lợi ích riêng của $do(\cdot)$.
+
+\textbf{Từ khóa:} hỏi đáp đa bước; sinh tăng cường truy xuất; đồ thị nhân quả; suy luận phản thực; logic ba giá trị; hỏi đáp pháp luật; Bộ luật Hình sự.
+
+\newpage
+\section*{ABSTRACT}
+\phantomsection\addcontentsline{toc}{section}{\numberline{}ABSTRACT}
+
+Large language models answer legal questions fluently, yet a trustworthy legal answer must also rest on the right statutory provisions and on a traceable chain from conditions, through intermediate events, to legal consequences. Retrieval-augmented generation (RAG) supplies external evidence, but common RAG systems treat passages as independent units and do not represent multi-step condition--consequence relations explicitly. This thesis proposes LegalSCM-RAG, a framework for Vietnamese multi-hop legal question answering that combines a legal causal graph with counterfactual reasoning over a three-valued rule model.
+
+Offline, 406 articles of the Vietnamese Criminal Code are converted into 2,884 condition--consequence rules with Qwen3-8B, normalised into 1,814 events, and assembled into a heterogeneous graph (5,134 nodes, 14,420 edges) and a 4,698-entry vector memory (BGE-M3, FAISS). Online, the system retrieves and ranks direction-aware reasoning paths, verifies the primary path with LegalSCM (three-valued fixed-point semantics, sparse incidence encoding of conjunction and alternative disjunction, and structural intervention $do(X_m=0)$ distinguished from topological node deletion), and forwards the verifier's decision to generation only when an auditable commit gate passes.
+
+On a 250-question graph-derived benchmark with five controlled configurations sharing the same generator, prompt and decoding parameters, Full LegalSCM reaches 96.80\% decision accuracy, 98.26\% balanced accuracy and 91.67\% macro-F1, an 8.0-point gain over Causal Path RAG (95\% CI $[4.4, 12.0]$, Holm-adjusted exact McNemar $p=0.0011$). All committed decisions are correct; the eight remaining errors occur when no primary path is retrieved. Answer and citation quality improve over closed-book and vanilla RAG baselines but not significantly over Causal Path RAG. The benchmark mainly measures internal validity, and the current data contain no multi-premise rules and only seven intervention questions.
+
+\textbf{Keywords:} multi-hop question answering; retrieval-augmented generation; causal graph; counterfactual reasoning; three-valued logic; legal question answering.
+
+\newpage

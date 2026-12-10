@@ -1,0 +1,155 @@
+% ============================================================
+% CHƯƠNG 2. CƠ SỞ LÝ THUYẾT VÀ NGHIÊN CỨU LIÊN QUAN
+% ============================================================
+\chapterheading{2}{CƠ SỞ LÝ THUYẾT VÀ NGHIÊN CỨU LIÊN QUAN}
+
+Chương này trình bày các nền tảng mà LegalSCM-RAG kế thừa: sinh tăng cường truy xuất và truy xuất dense, hỏi đáp đa bước, RAG trên đồ thị và quan hệ nhân quả, mô hình nhân quả cấu trúc, logic ba giá trị và lập trình logic trong không gian vector, cùng các nghiên cứu về xử lý ngôn ngữ pháp luật. Cuối chương tổng hợp hạn chế của các hướng hiện có và xác định khoảng trống mà luận văn hướng tới.
+
+\subsection{Sinh tăng cường truy xuất}
+
+\subsubsection{Mô hình ngôn ngữ lớn và hiện tượng ảo giác}
+
+LLM được huấn luyện trước trên kho văn bản lớn và lưu tri thức một cách ngầm định trong tham số. Khi được hỏi về thông tin chuyên ngành hoặc thông tin không xuất hiện đủ nhiều trong dữ liệu huấn luyện, mô hình có thể sinh câu trả lời nghe hợp lý nhưng không đúng sự thật. Hiện tượng này thường được gọi là ảo giác (hallucination) \cite{ji2023hallucination}. Trong lĩnh vực pháp luật, ảo giác đặc biệt nguy hiểm vì một trích dẫn sai điều luật hoặc một hệ quả pháp lý không có căn cứ có thể dẫn người dùng đến quyết định sai.
+
+Luận văn sử dụng Qwen3-8B \cite{yang2025qwen3}, một mô hình mở có hỗ trợ tiếng Việt và có thể chạy cục bộ. Mô hình được dùng ở hai vị trí: trích xuất quy tắc từ điều luật ở pha ngoại tuyến và sinh câu trả lời ở pha trực tuyến. Việc dùng cùng một bộ sinh cho mọi cấu hình thực nghiệm giúp cô lập tác động của ngữ cảnh và bước xác minh.
+
+\subsubsection{Kiến trúc RAG}
+
+RAG \cite{lewis2020retrieval} kết hợp một bộ truy xuất $p_\eta(d\mid q)$ với một bộ sinh $p_\theta(y\mid q,d)$. Với câu hỏi $q$, bộ truy xuất trả về tập $K$ tài liệu có điểm cao nhất $\mathcal D_K(q)$, và xác suất của câu trả lời $y$ được xấp xỉ bằng
+\begin{equation}
+p(y\mid q)\approx\sum_{d\in\mathcal D_K(q)}p_\eta(d\mid q)\,p_\theta(y\mid q,d).
+\end{equation}
+Trong các hệ thống RAG dựa trên LLM hiện nay, các tài liệu thường được ghép trực tiếp vào prompt thay vì lấy tổng theo công thức trên \cite{gao2024ragsurvey}. Dù dùng cách nào, điểm chung là bằng chứng được biểu diễn dưới dạng một danh sách đoạn văn. Bộ sinh phải tự phát hiện các đoạn văn liên quan đến nhau như thế nào.
+
+Nhiều cải tiến đã được đề xuất cho kiến trúc này. Fusion-in-Decoder mã hóa từng đoạn văn riêng rồi tổng hợp ở bộ giải mã \cite{izacard2021fid}. Self-RAG huấn luyện mô hình tự quyết định khi nào cần truy xuất và tự đánh giá đoạn văn \cite{asai2024selfrag}. RAPTOR tóm tắt đệ quy các đoạn văn thành cây để truy xuất ở nhiều mức trừu tượng \cite{sarthi2024raptor}. Các phương pháp này cải thiện việc chọn và tổng hợp bằng chứng, nhưng vẫn chưa biểu diễn tường minh quan hệ điều kiện--hệ quả giữa các đơn vị tri thức.
+
+\subsubsection{Truy xuất dense và tìm kiếm vector}
+
+Truy xuất dense biểu diễn câu hỏi và tài liệu trong cùng một không gian embedding \cite{karpukhin2020dense}. Gọi $E(\cdot)$ là bộ mã hóa, điểm liên quan giữa câu hỏi $q$ và tài liệu $c_j$ thường là tích vô hướng hoặc cosine:
+\begin{equation}
+s(q,c_j)=\frac{E(q)^{\top}E(c_j)}{\|E(q)\|_2\,\|E(c_j)\|_2}.
+\label{eq:cosine}
+\end{equation}
+Khi các vector đã được chuẩn hóa L2, cosine trùng với tích vô hướng. Điều này cho phép dùng chỉ mục tích vô hướng chính xác như \code{IndexFlatIP} của FAISS \cite{johnson2021faiss} mà không cần xấp xỉ.
+
+Luận văn dùng BGE-M3 \cite{chen2024bgem3}, một mô hình embedding đa ngôn ngữ hỗ trợ tiếng Việt, có đầu ra dense 1.024 chiều. BGE-M3 được dùng cho cả Vanilla RAG (mã hóa điều luật thô) và LegalSCM-RAG (mã hóa quy tắc và sự kiện), để khác biệt giữa hai hệ thống chỉ nằm ở đơn vị tri thức và cách tổ chức bằng chứng.
+
+\subsection{Hỏi đáp đa bước}
+
+Hỏi đáp đa bước (multi-hop QA) là bài toán mà câu trả lời cần kết hợp nhiều mẩu bằng chứng liên kết với nhau. HotpotQA \cite{yang2018hotpotqa} cung cấp các câu hỏi cần hai đoạn văn Wikipedia, kèm nhãn ``supporting facts'' để đánh giá khả năng giải thích. MuSiQue \cite{trivedi2022musique} xây dựng câu hỏi bằng cách ghép các câu hỏi một bước sao cho mỗi bước phụ thuộc vào bước trước, qua đó hạn chế việc mô hình trả lời mà không cần đi qua đủ các bước.
+
+Một phát hiện quan trọng của các nghiên cứu này là mô hình có thể trả lời đúng nhờ suy luận rời rạc (disconnected reasoning), tức là khai thác tín hiệu từ từng đoạn văn riêng lẻ thay vì nối chúng. Guo và cộng sự \cite{guo2023counterfactual} dùng góc nhìn nhân quả và phản thực để đo và giảm hiện tượng này. Đối với pháp luật, suy luận rời rạc đồng nghĩa với việc kết luận về hệ quả mà không kiểm tra điều kiện trung gian có thực sự được thỏa hay không.
+
+\subsection{RAG trên đồ thị và RAG nhân quả}
+
+Hướng RAG trên đồ thị tổ chức tri thức theo quan hệ. GraphRAG \cite{edge2024graphrag} dựng đồ thị thực thể từ kho văn bản, phân cụm cộng đồng và tóm tắt theo cụm để trả lời các câu hỏi mang tính tổng hợp. Think-on-Graph \cite{sun2024thinkongraph} để LLM duyệt đồ thị tri thức theo từng bước, mở rộng các đường có triển vọng và dựng đường suy luận truy vết được.
+
+Gần với luận văn hơn là các nghiên cứu đưa quan hệ nhân quả vào RAG. CausalRAG \cite{wang2025causalrag} dựng đồ thị nhân quả từ tài liệu và dùng nó để chọn ngữ cảnh có liên hệ nhân quả với câu hỏi. CC-RAG \cite{parekh2025ccrag} xây các chuỗi nhân quả theo chủ đề để hỗ trợ suy luận nhiều bước có cấu trúc. Các phương pháp này cho thấy tổ chức bằng chứng theo quan hệ nhân quả giúp chọn ngữ cảnh tốt hơn.
+
+Tuy nhiên, ở các phương pháp trên, đồ thị chủ yếu được dùng để truy xuất. Việc một nút $Y$ đạt được từ $A$ trên đồ thị chưa nói lên rằng theo luật, $Y$ được suy ra từ $A$. Trong pháp luật, một hệ quả chỉ phát sinh khi mọi điều kiện của quy tắc tương ứng được thỏa, nhiều quy tắc có thể độc lập cùng dẫn đến một hệ quả, và có những sự kiện chưa được xác định. Những ngữ nghĩa này cần một mô hình suy luận riêng, đặt lên trên đồ thị.
+
+\subsection{Mô hình nhân quả cấu trúc và can thiệp}
+
+\subsubsection{Định nghĩa}
+
+Mô hình nhân quả cấu trúc (Structural Causal Model, SCM) \cite{pearl2009causality} là bộ ba $\mathcal M=(U,V,F)$, trong đó $U$ là tập biến ngoại sinh, $V$ là tập biến nội sinh và $F=\{f_i\}$ là tập phương trình cấu trúc. Mỗi biến nội sinh $V_i$ được xác định bởi
+\begin{equation}
+V_i=f_i\big(\mathrm{pa}(V_i),U_i\big),
+\end{equation}
+với $\mathrm{pa}(V_i)$ là các biến cha. Đồ thị nhân quả của $\mathcal M$ có một cạnh từ mỗi biến cha đến biến con.
+
+\subsubsection{Can thiệp và phản thực}
+
+Phép can thiệp $do(X=x)$ thay phương trình cấu trúc của $X$ bằng hằng số $x$, giữ nguyên các phương trình còn lại, rồi tính lại các biến hậu duệ. Mô hình sau can thiệp được ký hiệu $\mathcal M_{x}$. Câu hỏi phản thực ``nếu $X$ đã là $x$ thì $Y$ sẽ ra sao'' được trả lời bằng cách tính $Y$ trong $\mathcal M_{x}$. Trong khung đầy đủ của Pearl, phản thực gồm ba bước: abduction (cập nhật $U$ theo quan sát), action (can thiệp) và prediction (tính lại). LegalSCM là mô hình quy tắc tất định không có biến ngoại sinh ngẫu nhiên, nên luận văn chỉ dùng hai bước sau.
+
+\subsubsection{Can thiệp khác với xóa nút}
+
+Một điểm khái niệm quan trọng là can thiệp không tương đương với xóa nút khỏi đồ thị. Xóa nút $m$ tạo đồ thị con $G^{-m}=G[V\setminus\{m\}]$ và chỉ cho biết đích $Y$ còn đạt được qua đường khác hay không. Can thiệp $do(X_m=0)$ cố định $m$ bằng FALSE và bỏ cơ chế sinh ra $m$, sau đó suy luận lại theo các phương trình. Hai phép toán có thể cho kết quả khác nhau: $Y$ có thể còn đạt được về mặt tô-pô trong $G^{-m}$ nhưng không còn được suy ra theo quy tắc, chẳng hạn khi đường còn lại đi qua một quy tắc mà điều kiện chưa được thỏa. LegalSCM-RAG giữ cả hai phép toán nhưng tách bạch vai trò: xóa nút chỉ là chẩn đoán tô-pô, còn quyết định về tính cần thiết của sự kiện trung gian dựa trên can thiệp cấu trúc.
+
+\subsection{Logic ba giá trị và lập trình logic trong không gian vector}
+
+\subsubsection{Logic ba giá trị Kleene}
+
+Thông tin pháp lý thường chưa đầy đủ. Việc chưa biết một sự kiện có xảy ra hay không khác với việc biết chắc nó không xảy ra. Logic ba giá trị mạnh của Kleene \cite{kleene1952metamathematics} bổ sung giá trị $\bot$ (UNKNOWN) bên cạnh TRUE và FALSE. Bảng~\ref{tab:kleene} trình bày phép hội và phép tuyển của logic này.
+
+\begin{table}[H]
+\centering
+\caption{Phép hội và phép tuyển trong logic ba giá trị Kleene}
+\label{tab:kleene}
+\begin{tabular}{c|ccc}
+\toprule
+$A\wedge B$ & $B=1$ & $B=\bot$ & $B=0$\\
+\midrule
+$A=1$ & 1 & $\bot$ & 0\\
+$A=\bot$ & $\bot$ & $\bot$ & 0\\
+$A=0$ & 0 & 0 & 0\\
+\bottomrule
+\end{tabular}
+\qquad
+\begin{tabular}{c|ccc}
+\toprule
+$A\vee B$ & $B=1$ & $B=\bot$ & $B=0$\\
+\midrule
+$A=1$ & 1 & 1 & 1\\
+$A=\bot$ & 1 & $\bot$ & $\bot$\\
+$A=0$ & 1 & $\bot$ & 0\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Ngữ nghĩa điểm bất động}
+
+Fitting \cite{fitting1985kripke} xây dựng ngữ nghĩa Kripke--Kleene cho chương trình logic bằng một toán tử $\Phi_{\mathcal R}$ ánh xạ một trạng thái ba giá trị thành trạng thái mới: một nguyên tử được gán TRUE nếu có quy tắc với thân đúng, được gán FALSE nếu mọi quy tắc có đầu là nguyên tử đó đều có thân sai. Lặp toán tử từ trạng thái ban đầu cho đến khi không đổi cho ta điểm bất động, và đó là mô hình của chương trình. Vì toán tử đơn điệu theo thứ tự thông tin, quá trình lặp trên tập hữu hạn luôn hội tụ.
+
+\subsubsection{Lập trình logic bằng đại số tuyến tính}
+
+Sato, Sakama và Inoue \cite{sato2020threevalued} chỉ ra rằng ngữ nghĩa hai và ba giá trị của chương trình logic có thể tính bằng các phép toán trong không gian vector: trạng thái là vector, chương trình là ma trận, và một bước suy luận là phép nhân ma trận kèm phép đặt ngưỡng. Sakama và cộng sự \cite{sakama2021tensor} mở rộng cách biểu diễn này sang tensor cho chương trình xác định, chương trình tuyển và chương trình chuẩn. Luận văn kế thừa ý tưởng này để biểu diễn tập quy tắc pháp luật bằng các ma trận incidence thưa (Mục~\ref{sec:sparse}), qua đó diễn đạt chính xác phép hội trong thân quy tắc và phép tuyển giữa các quy tắc có cùng hệ quả.
+
+\subsection{Xử lý ngôn ngữ và hỏi đáp pháp luật}
+
+Các nghiên cứu về xử lý ngôn ngữ pháp luật cho thấy văn bản luật có đặc trưng riêng về thuật ngữ, cấu trúc và cách lập luận. LEGAL-BERT \cite{chalkidis2020legalbert} cho thấy tiền huấn luyện trên văn bản pháp luật cải thiện các tác vụ chuyên ngành. LexGLUE \cite{chalkidis2022lexglue} tổng hợp nhiều tác vụ hiểu văn bản pháp luật tiếng Anh. CaseHOLD \cite{zheng2021casehold} đánh giá khả năng xác định phán quyết của án lệ, còn LegalBench \cite{guha2023legalbench} đo nhiều dạng suy luận pháp lý của LLM.
+
+Các benchmark này chủ yếu dành cho tiếng Anh và hệ thống thông luật. Với tiếng Việt và hệ thống luật thành văn, quan hệ giữa các điều luật được thể hiện qua các điều kiện và hệ quả được quy định tường minh, nên phù hợp để trích xuất thành quy tắc. Đây là cơ sở để luận văn chọn quy tắc điều kiện--hệ quả, thay vì đoạn văn, làm đơn vị tri thức.
+
+\subsection{Tổng hợp và khoảng trống nghiên cứu}
+
+Bảng~\ref{tab:related} tóm tắt các hướng nghiên cứu liên quan và hạn chế của chúng đối với hỏi đáp pháp luật đa bước.
+
+\begin{table}[H]
+\centering
+\caption{Các hướng nghiên cứu liên quan và hạn chế đối với hỏi đáp pháp luật đa bước}
+\label{tab:related}
+{\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}L{0.95} L{1.0} L{1.05}@{}}
+\toprule
+\textbf{Hướng nghiên cứu} & \textbf{Ý tưởng chính} & \textbf{Hạn chế}\\
+\midrule
+RAG và truy xuất dense \cite{lewis2020retrieval,karpukhin2020dense,asai2024selfrag,sarthi2024raptor}
+  & Ghép bằng chứng truy xuất vào LLM; truy xuất thích ứng, phân cấp
+  & Bằng chứng là các đoạn văn độc lập, thiếu cấu trúc suy luận\\
+Hỏi đáp đa bước \cite{yang2018hotpotqa,trivedi2022musique}
+  & Câu trả lời cần nhiều bằng chứng liên kết
+  & Truy xuất riêng lẻ từng đoạn chưa đủ; mô hình có thể đi tắt\\
+RAG trên đồ thị và nhân quả \cite{edge2024graphrag,sun2024thinkongraph,wang2025causalrag,parekh2025ccrag}
+  & Tổ chức bằng chứng theo quan hệ; duyệt đồ thị; chuỗi nhân quả
+  & Tính đạt được trên đồ thị không xác định ngữ nghĩa quy tắc pháp luật\\
+Suy luận phản thực và SCM \cite{pearl2009causality,guo2023counterfactual}
+  & Phát hiện suy luận rời rạc; can thiệp khác xóa nút
+  & Chưa được tích hợp vào pipeline RAG pháp luật\\
+Logic ba giá trị, LP đại số tuyến tính \cite{kleene1952metamathematics,fitting1985kripke,sato2020threevalued,sakama2021tensor}
+  & Ngữ nghĩa điểm bất động; biểu diễn vector, ma trận, tensor
+  & Ít được kết hợp với truy xuất và hỏi đáp pháp luật\\
+\bottomrule
+\end{tabularx}}
+\end{table}
+
+Từ bảng trên có thể thấy mỗi hướng giải quyết một phần của bài toán. RAG giải quyết truy xuất ngữ nghĩa, RAG trên đồ thị giải quyết kết nối cấu trúc, còn lập trình logic và SCM cung cấp ngữ nghĩa quy tắc hình thức. Chưa có framework hỏi đáp pháp luật nào đồng thời:
+\begin{itemize}
+  \item truy xuất và xếp hạng đường suy luận pháp luật nhiều bước;
+  \item biểu diễn trạng thái pháp lý chưa đầy đủ bằng ngữ nghĩa ba giá trị;
+  \item xử lý phép hội trong một quy tắc và phép tuyển thay thế giữa nhiều quy tắc;
+  \item phân biệt phép xóa nút tô-pô với can thiệp cấu trúc;
+  \item chỉ commit các quyết định đã được xác minh trước bước sinh.
+\end{itemize}
+LegalSCM-RAG được đề xuất để lấp khoảng trống này. Chương tiếp theo trình bày chi tiết phương pháp.

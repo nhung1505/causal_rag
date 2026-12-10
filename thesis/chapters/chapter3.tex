@@ -1,0 +1,546 @@
+% ============================================================
+% CHƯƠNG 3. PHƯƠNG PHÁP LEGALSCM-RAG
+% ============================================================
+\chapterheading{3}{PHƯƠNG PHÁP LEGALSCM-RAG}
+
+Chương này trình bày phương pháp LegalSCM-RAG. Mục~\ref{sec:overview} giới thiệu kiến trúc tổng thể. Các mục tiếp theo đi lần lượt qua dữ liệu nguồn và tiền xử lý, năm bước của pipeline, và các quy ước cài đặt. Ví dụ \exid{} ở Mục~\ref{sec:running_example} được dùng để minh họa từng bước.
+
+\subsection{Tổng quan kiến trúc}
+\label{sec:overview}
+
+LegalSCM-RAG gồm hai pha (Hình~\ref{fig:pipeline}). Pha ngoại tuyến chạy một lần: trích xuất quy tắc từ điều luật, chuẩn hóa sự kiện, dựng đồ thị nhân quả pháp lý (Bước 1) và bộ nhớ nhân quả (Bước 2). Pha trực tuyến chạy cho từng câu hỏi: truy xuất đường dẫn (Bước 3), xác minh LegalSCM theo loại câu hỏi kèm cổng commit (Bước 4), và sinh câu trả lời có trích dẫn (Bước 5). Luồng xử lý của pha trực tuyến có thể viết gọn là
+\begin{equation}
+q\ \xrightarrow{\text{Bước 3}}\ P^{*}\ \xrightarrow{\text{Bước 4}}\ (z,\mathcal E^{*})\ \xrightarrow{\text{Bước 5}}\ (a,C).
+\end{equation}
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize]
+  \node[sn=stepData] (raw) at (1.55,0) {\textbf{BLHS}\\406 điều luật};
+  \node[sn=stepData,text width=3.0cm] (pre) at (5.2,0) {\textbf{Tiền xử lý}\\(a1) trích xuất rule\\(a2) chuẩn hóa sự kiện};
+  \node[sn=stepGraph] (g) at (8.85,0) {\textbf{Bước 1 $\cdot$ Đồ thị}\\nhân quả pháp lý\\5.134 nút};
+  \node[sn=stepMemory] (mem) at (12.5,0) {\textbf{Bước 2 $\cdot$ Bộ nhớ}\\nhân quả\\4.698 vector};
+  \draw[flow] (raw) -- (pre);
+  \draw[flow] (pre) -- (g);
+  \draw[flow] (g) -- (mem);
+  \node[stepnode=schemaGray,text width=1.15cm,minimum height=1.0cm] (q) at (0.7,-2.5) {\textbf{Câu hỏi}\\$q$};
+  \node[sn=stepRetrieve,text width=2.3cm] (s3) at (3.15,-2.5) {\textbf{Bước 3}\\Truy xuất đường dẫn\\$\rightarrow P^{*}$};
+  \node[sn=stepVerify,text width=2.4cm] (s4) at (6.05,-2.5) {\textbf{Bước 4}\\Xác minh LegalSCM\\theo loại câu hỏi};
+  \node[draw=stepVerify,fill=stepVerify!10,shape=diamond,aspect=1.7,inner sep=0.5pt,
+        line width=0.7pt,font=\footnotesize\bfseries] (gate) at (8.7,-2.5) {Commit?};
+  \node[sn=stepAnswer,text width=2.3cm] (s5) at (13.1,-2.5) {\textbf{Bước 5}\\Sinh câu trả lời\\+ trích dẫn $(a,C)$};
+  \draw[flow] (q) -- (s3);
+  \draw[flow] (s3) -- (s4);
+  \draw[flow] (s4) -- (gate);
+  \draw[flow] (gate.north east) to[bend left=10] node[above,align=center,font=\footnotesize]{đạt: quyết định SCM} (s5.west);
+  \draw[flow,dashed] (gate.south east) to[bend right=10] node[below,align=center,font=\footnotesize]{không đạt: ngữ cảnh Bước 3} (s5.west);
+  \begin{scope}[on background layer]
+    \node[fill=schemaLight,rounded corners=4pt,inner sep=5pt,fit=(raw)(mem)] (off) {};
+    \node[fill=schemaLight,rounded corners=4pt,inner sep=5pt,fit=(q)(s5)(gate)] (on) {};
+  \end{scope}
+  \node[anchor=south west,font=\footnotesize\bfseries,text=schemaNavy,inner sep=1pt] at (off.north west) {Pha ngoại tuyến (một lần)};
+  \node[anchor=south west,font=\footnotesize\bfseries,text=schemaNavy,inner sep=1pt] at (on.north west) {Pha trực tuyến (theo từng câu hỏi)};
+\end{tikzpicture}}
+\caption{Kiến trúc tổng thể của LegalSCM-RAG}
+\label{fig:pipeline}
+\end{figure}
+
+Điểm mới của phương pháp nằm ở Bước 4. Bộ xác minh LegalSCM (Legal Structural Causal Model) được đặt có chọn lọc giữa truy xuất đường dẫn và sinh câu trả lời. Khi đủ điều kiện, quyết định của bộ xác minh được chuyển sang bước sinh. Khi không đủ, hệ thống quay về ngữ cảnh truy xuất của Bước 3 và để LLM tự quyết định. Bảng~\ref{tab:modules} liệt kê các mô-đun mã nguồn tương ứng.
+
+\begin{table}[H]
+\centering
+\caption{Các mô-đun mã nguồn của LegalSCM-RAG}
+\label{tab:modules}
+{\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}p{7.4cm} X@{}}
+\toprule
+\textbf{Tệp} & \textbf{Chức năng}\\
+\midrule
+\code{a1\_extract\_rules.py} & Trích xuất quy tắc từ điều luật bằng Qwen3-8B\\
+\code{a2\_normalize\_events\_fixed.py} & Chuẩn hóa điều kiện, hệ quả thành sự kiện\\
+\code{1\_build\_legal\_causal\_graph.py} & Bước 1: dựng đồ thị dị thể\\
+\code{2\_build\_causal\_memory.py} & Bước 2: dựng bộ nhớ vector BGE-M3 + FAISS\\
+\code{3\_multi\_hop\_causal\_retriever.py} & Bước 3: truy xuất và xếp hạng đường dẫn\\
+\code{causal\_core\/legal\_scm.py} & Mô hình LegalSCM: điểm bất động, can thiệp\\
+\code{4\_counterfactual\_verification.py} & Bước 4: xác minh theo loại câu hỏi\\
+\code{5\_generate\_final\_answer.py} & Bước 5: sinh câu trả lời và trích dẫn\\
+\code{10\_generate\_system\_baselines.py} & Chạy năm cấu hình dưới cùng hợp đồng sinh\\
+\code{11\_compare\_system\_baselines.py} & So sánh theo cặp và kiểm định thống kê\\
+\bottomrule
+\end{tabularx}}
+\end{table}
+
+\subsection{Dữ liệu nguồn}
+
+Nguồn dữ liệu là Văn bản hợp nhất số 135/VBHN-VPQH của BLHS do Văn phòng Quốc hội ban hành ngày 05/09/2025 \cite{blhs2025}. Dữ liệu thô gồm 406 điều có mã từ 1 đến 426. Mười chín mã không có nội dung vì đã bị bãi bỏ: Điều 90--107 (Chương XII, từ 01/01/2026 theo Luật Tư pháp người chưa thành niên số 59/2024/QH15) và Điều 292 (theo Luật số 12/2017/QH14). Điều 317 vẫn có hiệu lực nhưng bị gộp vào Điều 316 khi tách điều, vì tiêu đề của nó trong văn bản hợp nhất dùng một ký tự trông giống chữ Đ nhưng có mã Unicode khác (U+00D0 thay cho U+0110). Vì vậy 22 trong 27 quy tắc mang mã Điều 316 thực chất thuộc Điều 317. Mỗi bản ghi gồm mã điều, tiêu đề và nội dung. Bảng~\ref{tab:data_stats} tóm tắt thống kê dữ liệu sau trích xuất.
+
+\begin{table}[H]
+\centering
+\caption{Thống kê dữ liệu nguồn và quy tắc trích xuất}
+\label{tab:data_stats}
+{\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}l r@{}}
+\toprule
+\textbf{Thuộc tính} & \textbf{Giá trị}\\
+\midrule
+Số điều luật trong dữ liệu thô & 406\\
+Số điều sinh được ít nhất một quy tắc & 395\\
+Số điều không sinh quy tắc nào & 11\\
+Tổng số quy tắc điều kiện--hệ quả & 2.884\\
+Số quy tắc trung bình mỗi điều & 7,30\\
+Số quy tắc nhiều nhất trong một điều (Điều 251) & 41\\
+Số chủ thể pháp lý & 41\\
+Số sự kiện sau chuẩn hóa & 1.814\\
+Quy tắc nhãn \code{CURATED\_FROM\_STATUTORY\_CLAUSE} & 2.654\\
+Quy tắc nhãn \code{CURATED} & 230\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Đơn vị tri thức của LegalSCM-RAG là quy tắc điều kiện--hệ quả gắn với điều luật nguồn, không phải đoạn văn. Lựa chọn này cho phép nối hệ quả của quy tắc này với điều kiện của quy tắc khác, và giữ nguồn gốc điều luật ở từng bước suy luận.
+
+\subsection{Tiền xử lý}
+
+\subsubsection{Trích xuất quy tắc (a1)}
+
+Mỗi điều luật được gửi đến Qwen3-8B chạy qua Ollama với nhiệt độ 0 và đầu ra bị ràng buộc theo JSON schema. Mỗi quy tắc gồm bốn trường: chủ thể pháp lý (\code{legal\_subject}), điều kiện (\code{condition}), hệ quả (\code{effect}) và câu luật (\code{rule\_text}). Câu luật được viết theo mẫu ``Nếu $\langle$điều kiện$\rangle$ thì $\langle$hệ quả$\rangle$.'' và chỉ được dùng nội dung có trong điều luật. Bộ phân tích đầu ra loại bỏ phần suy nghĩ \code{<think>} và khối mã, rồi thử phân tích toàn bộ phản hồi hoặc đối tượng JSON cân bằng đầu tiên. Quy tắc thiếu điều kiện hoặc hệ quả bị loại. Các quy tắc trùng theo bộ (điều luật, chủ thể, điều kiện, hệ quả) được khử trùng lặp. Khi đầu ra lỗi, hệ thống thử lại tối đa ba lần. Trạng thái được lưu sau mỗi điều luật để có thể chạy tiếp khi bị gián đoạn. Bộ quy tắc cuối được rà soát trước khi dựng đồ thị.
+
+Hình~\ref{fig:extract} minh họa quá trình trích xuất với khoản 2 Điều 22.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+  \node[quote=schemaGray,text width=13cm] (src) at (0,0)
+    {\textbf{Điều 22, khoản 2:}
+     \textit{``Vượt quá giới hạn phòng vệ chính đáng là hành vi chống trả rõ ràng quá mức
+     cần thiết, không phù hợp với tính chất và mức độ nguy hiểm cho xã hội của hành vi xâm hại.''}};
+  \node[stepnode=stepData,text width=4.5cm,minimum height=0.55cm,below=0.35cm of src] (llm)
+    {Qwen3-8B + JSON schema};
+  \node[quote=stepGraph,text width=13cm,below=0.35cm of llm] (rule)
+    {\textbf{Rule 47} (bản cuối, đã rà soát) -- chủ thể: \textit{Người phòng vệ}\\
+     \textbf{Điều kiện:} chống trả rõ ràng quá mức cần thiết và không phù hợp với tính chất,
+     mức độ nguy hiểm của hành vi xâm hại\\
+     \textbf{Hệ quả:} được xác định là vượt quá giới hạn phòng vệ chính đáng};
+  \draw[flow] (src) -- (llm);
+  \draw[flow] (llm) -- (rule);
+\end{tikzpicture}
+\caption{Trích xuất quy tắc 47 từ khoản 2 Điều 22 BLHS}
+\label{fig:extract}
+\end{figure}
+
+\subsubsection{Chuẩn hóa sự kiện (a2)}
+
+Cùng một sự kiện pháp lý có thể được diễn đạt theo nhiều cách trong các điều luật khác nhau. Ví dụ ``phải chịu trách nhiệm hình sự'', ``chịu trách nhiệm hình sự'' và ``bị truy cứu trách nhiệm hình sự'' cần được ánh xạ về cùng một sự kiện \textit{Chịu trách nhiệm hình sự}. Ngược lại, các khái niệm chỉ gần nghĩa không được gộp. Chẳng hạn ``Miễn trách nhiệm hình sự'' khác ``Không phải chịu trách nhiệm hình sự''. Nếu không chuẩn hóa, hệ quả của quy tắc này sẽ không bao giờ khớp với điều kiện của quy tắc khác và đồ thị sẽ không có chuỗi nhiều bước.
+
+Điều kiện và hệ quả được chuẩn hóa độc lập. Với mỗi cụm cần chuẩn hóa, hệ thống tìm các sự kiện ứng viên trong danh mục hiện có bằng điểm từ vựng
+\begin{equation}
+s_{\text{lex}}=0{,}45\,s_{\text{jac}}+0{,}35\,s_{\text{seq}}+0{,}20\,s_{\text{con}},
+\label{eq:lex}
+\end{equation}
+trong đó $s_{\text{jac}}$ là hệ số Jaccard đo độ trùng tập từ, $s_{\text{seq}}$ là tỉ lệ giống chuỗi tính bằng \code{SequenceMatcher} của Python và $s_{\text{con}}$ đo mức một cụm bao hàm cụm kia. Nếu có mô hình embedding, điểm cuối là $0{,}75\cdot\cos+0{,}25\cdot s_{\text{lex}}$. Nếu một alias trùng khớp chính xác, hệ thống dùng sự kiện đó mà không cần gọi LLM. Ngược lại, LLM chọn \code{USE\_EXISTING} (dùng một sự kiện có sẵn) hoặc \code{CREATE\_NEW} (tạo sự kiện mới). Sự kiện có sẵn chỉ được dùng khi điểm ứng viên đạt ít nhất 0,60 và đúng vai trò. Danh mục sự kiện lưu alias, số lần xuất hiện, điều luật và quy tắc nguồn. Mặc định hệ thống cấm quy tắc có điều kiện và hệ quả là cùng một sự kiện.
+
+Kết quả là 1.814 sự kiện: 1.416 xuất hiện ở phía điều kiện, 412 ở phía hệ quả và 14 ở cả hai phía. Mười bốn sự kiện xuất hiện ở cả hai phía là \emph{sự kiện cầu nối}. Chúng biến các điều luật rời rạc thành chuỗi suy luận nhiều bước. Với ví dụ \exid, hệ quả của quy tắc 47 (``được xác định là vượt quá giới hạn phòng vệ chính đáng'') và điều kiện của quy tắc 106 (``người phạm tội phạm tội trong trường hợp vượt quá giới hạn phòng vệ chính đáng'') được ánh xạ về cùng sự kiện \textit{Vượt quá giới hạn phòng vệ chính đáng}. Nhờ đó Điều 22 được nối với Điều 51.
+
+\subsection{Bước 1: đồ thị nhân quả pháp lý dị thể}
+
+\subsubsection{Lược đồ đồ thị}
+
+Đồ thị được dựng bằng \code{MultiDiGraph} của NetworkX \cite{hagberg2008networkx} với bốn loại nút và năm loại cạnh (Hình~\ref{fig:graph_schema}). Mỗi quy tắc $r_j$ trích từ điều luật $a_j$, có điều kiện $u_j$ và hệ quả $v_j$, sinh ra một nút RULE, các cạnh HAS\_RULE, HAS\_SUBJECT, HAS\_CONDITION, HAS\_EFFECT, và một cạnh CAUSES giữa hai nút EVENT:
+\begin{equation}
+r_j:\ u_j\xrightarrow{\;r_j,\,a_j\;}v_j.
+\end{equation}
+Cạnh CAUSES mang mã quy tắc, mã điều luật, chủ thể và câu luật. Vì đồ thị là đa đồ thị, nhiều quy tắc có thể cùng hỗ trợ một cặp sự kiện mà không mất nguồn gốc. Hai quy tắc $A\xrightarrow{r_1}B$ và $B\xrightarrow{r_2}C$ có hệ quả của quy tắc trước trùng với điều kiện của quy tắc sau tạo thành chuỗi $A\to B\to C$.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\footnotesize]
+  \node[tnode=schemaGray] (art) at (0,0) {ARTICLE $a_j$};
+  \node[tnode=stepGraph] (rule) at (0,-1.4) {RULE $r_j$};
+  \node[tnode=schemaGray] (subj) at (3.8,0) {SUBJECT};
+  \node[tnode=stepGraph] (u) at (-2.4,-2.9) {EVENT $u_j$};
+  \node[tnode=stepGraph] (v) at (2.4,-2.9) {EVENT $v_j$};
+  \draw[flow] (art) -- node[left,font=\footnotesize]{HAS\_RULE} (rule);
+  \draw[flow] (rule.east) -- node[below right=-2pt,font=\footnotesize]{HAS\_SUBJECT} (subj.south west);
+  \draw[flow] (rule) -- node[left=3pt,font=\footnotesize]{HAS\_CONDITION} (u);
+  \draw[flow] (rule) -- node[right=3pt,font=\footnotesize]{HAS\_EFFECT} (v);
+  \draw[causes=stepGraph,line width=1.3pt] (u) -- node[below,font=\footnotesize\bfseries,text=stepGraph!80!black]{CAUSES} (v);
+\end{tikzpicture}
+\caption{Lược đồ của đồ thị nhân quả pháp lý dị thể}
+\label{fig:graph_schema}
+\end{figure}
+
+\subsubsection{Thống kê đồ thị}
+
+Bảng~\ref{tab:graph_stats} trình bày thống kê của đồ thị. Sau khi gộp các cạnh song song, đồ thị chỉ gồm nút sự kiện (gọi là đồ thị sự kiện) có 2.122 cặp CAUSES duy nhất và không có chu trình. Đồ thị sự kiện có 248 thành phần liên thông yếu, phản ánh việc nhiều nhóm điều luật không liên hệ với nhau qua sự kiện chung.
+
+\begin{table}[H]
+\centering
+\caption{Thống kê đồ thị nhân quả pháp lý}
+\label{tab:graph_stats}
+{\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}l r@{}}
+\toprule
+\textbf{Thuộc tính} & \textbf{Giá trị}\\
+\midrule
+Tổng số nút & 5.134\\
+\quad ARTICLE / RULE & 395 / 2.884\\
+\quad EVENT / SUBJECT & 1.814 / 41\\
+Tổng số cạnh (5 loại $\times$ 2.884) & 14.420\\
+Cặp sự kiện CAUSES duy nhất & 2.122\\
+Sự kiện cầu nối & 14\\
+Chuỗi hai bước & 112\\
+Đồ thị sự kiện có chu trình? & Không (DAG)\\
+Số thành phần liên thông yếu & 248\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsubsection{Lát cắt quanh ví dụ}
+
+Hình~\ref{fig:graph_slice} là một lát cắt thật của đồ thị quanh ví dụ \exid. Lát cắt chứa 3 trong 14 sự kiện cầu nối và cho thấy hai cấu trúc quan trọng. \emph{Rẽ nhánh} xuất hiện khi một sự kiện cầu nối dẫn tới hai hệ quả: \textit{Vượt quá giới hạn phòng vệ chính đáng} dẫn tới \textit{Chịu trách nhiệm hình sự} (quy tắc 48) và \textit{Có tình tiết giảm nhẹ TNHS} (quy tắc 106). \emph{Hội tụ} xuất hiện khi hai đường cùng dẫn tới một hệ quả: \textit{Phòng vệ chính đáng} và \textit{Tình thế cấp thiết} cùng dẫn tới \textit{Không bị coi là tội phạm}. Về mặt logic, hội tụ là phép tuyển giữa các quy tắc.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize,
+  lbl/.style={font=\scriptsize,fill=white,inner sep=0.8pt,align=center,text=stepGraph!70!black}]
+  \node[evnode=stepGraph,text width=3.0cm] (c1) at (1.5,0) {Chống trả cần thiết để bảo vệ lợi ích chính đáng};
+  \node[evnode=stepGraph,text width=3.0cm] (c2) at (1.5,-1.9) {Gây thiệt hại nhỏ hơn để tránh thiệt hại lớn hơn};
+  \node[evnode=stepGraph,text width=3.0cm,line width=1.1pt] (c3) at (1.5,-3.8) {Chống trả rõ ràng quá mức cần thiết};
+  \node[bridgenode=stepGraph,text width=2.8cm] (b1) at (7.0,0) {Phòng vệ chính đáng};
+  \node[bridgenode=stepGraph,text width=2.8cm] (b2) at (7.0,-1.9) {Tình thế cấp thiết};
+  \node[bridgenode=stepGraph,text width=2.8cm,line width=1.1pt] (b3) at (7.0,-3.8) {Vượt quá giới hạn phòng vệ chính đáng};
+  \node[evnode=stepGraph,text width=3.2cm] (e1) at (12.8,-0.6) {Không bị coi là tội phạm\\{\color{schemaGray}$\leftarrow$ 5 rule (Điều 8, 22--25)}};
+  \node[evnode=stepGraph,text width=3.2cm] (e2) at (12.8,-2.75) {Chịu trách nhiệm hình sự\\{\color{schemaGray}$\leftarrow$ 18 rule}};
+  \node[evnode=stepGraph,text width=3.2cm,line width=1.1pt] (e3) at (12.8,-4.6) {Có tình tiết giảm nhẹ TNHS\\{\color{schemaGray}$\leftarrow$ 28 rule (Điều 51, 84)}};
+  \draw[causes=stepGraph!60,line width=0.6pt] (c1) -- node[lbl,above=1pt]{rule 45 $\cdot$ Điều 22} (b1);
+  \draw[causes=stepGraph!60,line width=0.6pt] (c2) -- node[lbl,above=1pt]{rule 49 $\cdot$ Điều 23} (b2);
+  \draw[causes=stepGraph,line width=1.4pt] (c3) -- node[lbl,above=1pt]{rule 47 $\cdot$ Điều 22} (b3);
+  \draw[causes=stepGraph!60,line width=0.6pt] (b1.east) -- node[lbl,above=1pt,pos=0.45]{rule 46 $\cdot$ Điều 22} (e1.west);
+  \draw[causes=stepGraph!60,line width=0.6pt] (b2.east) -- node[lbl,below=1pt,pos=0.45]{rule 50 $\cdot$ Điều 23} (e1.west);
+  \draw[causes=stepGraph!60,line width=0.6pt] (b3.east) -- node[lbl,above=1pt,pos=0.5]{rule 48 $\cdot$ Điều 22} (e2.west);
+  \draw[causes=stepGraph,line width=1.4pt] (b3.east) -- node[lbl,below=1pt,pos=0.5]{rule 106 $\cdot$ Điều 51} (e3.west);
+  \node[tag,below=1pt of c3] {\textbf{đường của ví dụ} \exid};
+\end{tikzpicture}}
+\caption{Lát cắt của đồ thị quanh ví dụ \exid{} (nút viền đôi là sự kiện cầu nối)}
+\label{fig:graph_slice}
+\end{figure}
+
+Cần nhấn mạnh rằng đồ thị chỉ phục vụ truy xuất và phân tích tô-pô. Ngữ nghĩa suy luận do tập quy tắc $\mathcal R$ quyết định ở Bước 4.
+
+\subsection{Bước 2: bộ nhớ nhân quả}
+
+Bộ nhớ nhân quả cho phép tìm kiếm ngữ nghĩa trên quy tắc và sự kiện. Mỗi quy tắc tạo một văn bản RULE gồm chủ thể, điều kiện, hệ quả, tên sự kiện chuẩn hóa, điều luật và câu luật. Mỗi sự kiện tạo một văn bản EVENT gồm tên, alias, vai trò và ngữ cảnh. Vai trò của sự kiện được suy từ đồ thị: CONDITION (chỉ xuất hiện ở phía điều kiện), EFFECT (chỉ ở phía hệ quả) hoặc BRIDGE (ở cả hai phía). Các văn bản được mã hóa bằng BGE-M3 thành vector 1.024 chiều, chuẩn hóa L2 và đưa vào chỉ mục \code{IndexFlatIP} của FAISS (Hình~\ref{fig:memory}). Sau chuẩn hóa,
+\begin{equation}
+\hat{\mathbf z}_j=\frac{\mathbf z_j}{\|\mathbf z_j\|_2},\qquad
+s(q,c_j)=\hat{\mathbf q}^{\top}\hat{\mathbf z}_j=\cos(\mathbf q,\mathbf z_j),
+\end{equation}
+nên tích vô hướng chính là cosine và việc tìm kiếm là chính xác, không xấp xỉ.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\footnotesize]
+  \node[stepnode=stepMemory,text width=4.6cm,minimum height=0.72cm,align=left] (rm) at (0,0.62)
+    {\textbf{RULE memory}: chủ thể, điều kiện, hệ quả, điều luật};
+  \node[stepnode=stepMemory,text width=4.6cm,minimum height=0.72cm,align=left] (em) at (0,-0.62)
+    {\textbf{EVENT memory}: tên, alias, vai trò, ngữ cảnh};
+  \node[stepnode=stepMemory,text width=1.9cm] (enc) at (4.4,0) {\textbf{BGE-M3}\\1.024 chiều};
+  \node[stepnode=stepMemory,text width=1.6cm] (l2) at (6.9,0) {Chuẩn hóa\\L2};
+  \node[stepnode=stepMemory,text width=2.0cm] (idx) at (9.5,0) {\textbf{FAISS}\\IndexFlatIP};
+  \draw[flow] (rm.east) -- (enc);
+  \draw[flow] (em.east) -- (enc);
+  \draw[flow] (enc) -- (l2);
+  \draw[flow] (l2) -- (idx);
+  \node[tag,anchor=west] at (10.7,0) {4.698 vector};
+\end{tikzpicture}
+\caption{Quy trình dựng bộ nhớ nhân quả}
+\label{fig:memory}
+\end{figure}
+
+Bộ nhớ gồm 4.698 vector: 2.884 RULE và 1.814 EVENT. Trong các EVENT, 1.402 có vai trò CONDITION, 398 có vai trò EFFECT và 14 có vai trò BRIDGE. Trường \code{memory\_id} bắt buộc trùng với vị trí của vector trong FAISS và trong tệp \code{.npy}. Sau khi ghi, hệ thống kiểm tra tính nhất quán giữa tệp CSV, ma trận embedding và chỉ mục.
+
+Với câu hỏi \exid, ba EVENT xếp đầu là \#2956 (CONDITION), \#2957 (BRIDGE) và \#3047 (EFFECT), đúng là ba sự kiện của chuỗi cần tìm. RULE gần câu hỏi nhất là quy tắc 106 (Điều 51) với cosine 0,653.
+
+\subsection{Bước 3: truy xuất đường dẫn theo hướng câu hỏi}
+
+\subsubsection{Quy trình truy xuất}
+
+Bước 3 biến câu hỏi thành tập đường suy luận ứng viên và tập bằng chứng đã xếp hạng. Quy trình gồm sáu bước:
+\begin{enumerate}
+  \item Mã hóa câu hỏi bằng BGE-M3.
+  \item Lấy 100 RULE và EVENT gần nhất từ FAISS. Nếu số EVENT hoặc RULE chưa đủ, hệ thống tính tích vô hướng trực tiếp trên tập con tương ứng để bảo đảm độ phủ.
+  \item Chọn seed: top-8 EVENT có điểm ít nhất 0,20 và top-8 RULE có điểm ít nhất 0,15.
+  \item Suy hướng duyệt từ ý định câu hỏi bằng các dấu hiệu từ vựng: xuôi (từ điều kiện đến hệ quả), ngược (từ hệ quả về điều kiện) hoặc cả hai. Với \exid, cụm ``bắt nguồn từ'' cho hướng ngược.
+  \item Mở rộng đồ thị bằng BFS có giới hạn: tối đa 2 bước, không lặp nút, tối đa 30 đường cho mỗi seed.
+  \item Gom các quy tắc chạm vào seed, vào đường ứng viên và các quy tắc được truy xuất trực tiếp, xếp hạng lại rồi giữ 12 bằng chứng cuối.
+\end{enumerate}
+
+Với ví dụ \exid, phễu truy xuất đi từ 100 kết quả ngữ nghĩa, qua 8 seed sự kiện và 8 quy tắc trực tiếp, đến 33 đường ứng viên (trong đó một đường đủ hai bước), 36 quy tắc ứng viên và cuối cùng 12 bằng chứng. Khác với RAG thông thường, ngữ cảnh đầu ra gồm sự kiện, quy tắc và quan hệ có hướng nối chúng, không chỉ các đoạn văn độc lập.
+
+\subsubsection{Xếp hạng đường}
+
+Về mặt hình thức, đường chính được chọn bằng
+\begin{equation}
+P^{*}=\arg\max_{P_i\in\mathcal P(q)}S(P_i,q).
+\end{equation}
+Điểm được cài đặt kết hợp độ gần của seed, mức hỗ trợ của quy tắc và hai khoản thưởng cấu trúc:
+\begin{equation}
+S_{\text{path}}=\operatorname{clip}_{[0,1]}\big(0{,}54\,s_{\text{seed}}+0{,}28\,s_{\text{sup}}+b_{\text{bridge}}+b_{\text{hop}}\big).
+\label{eq:path_score}
+\end{equation}
+Trong đó $s_{\text{seed}}$ là điểm ngữ nghĩa của seed. Với đường $h$ bước và $n_k$ là số quy tắc hỗ trợ bước thứ $k$, điểm hỗ trợ là
+\begin{equation}
+s_{\text{sup}}=\min\!\Big(1,\ \frac{1}{h}\sum_{k=1}^{h}\frac{\ln\big(1+\max(1,n_k)\big)}{\ln 4}\Big).
+\end{equation}
+Bước có nhiều quy tắc hỗ trợ được tin cậy hơn, và điểm bão hòa ở 1. Hai khoản thưởng là
+\begin{equation}
+b_{\text{bridge}}=\min(0{,}18;\ 0{,}06\,N_{\text{bridge}}),\qquad
+b_{\text{hop}}=\begin{cases}0{,}18, & h=h^{*}=2,\\ 0{,}03\cdot h/h^{*}, & \text{ngược lại,}\end{cases}
+\end{equation}
+với $N_{\text{bridge}}$ là số sự kiện cầu nối trên đường. Độ gần của seed chiếm phần lớn trọng số, còn hai khoản thưởng ưu tiên đường đủ hai bước đi qua sự kiện cầu nối.
+
+Với ví dụ \exid, đường đúng $P_0$ có $s_{\text{seed}}=0{,}602$, $s_{\text{sup}}=\ln 2/\ln 4=0{,}5$ (mỗi bước một quy tắc), một sự kiện cầu nối và đủ hai bước:
+\begin{equation*}
+S(P_0)=0{,}54\cdot0{,}602+0{,}28\cdot0{,}5+0{,}06+0{,}18=0{,}705.
+\end{equation*}
+$P_0$ đứng hạng 1 trong 33 đường. Đường một bước tốt nhất chỉ đạt 0,481.
+
+\subsubsection{Xếp hạng bằng chứng}
+
+Điểm bằng chứng của mỗi quy tắc kết hợp năm tín hiệu:
+\begin{equation}
+S_{\text{rule}}=0{,}32\,S_{\text{sem}}+0{,}36\,S_{\text{graph}}+0{,}10\,S_{\text{seed}}+0{,}07\,S_{\text{direct}}+0{,}15\,S_{\text{priority}},
+\label{eq:rule_score}
+\end{equation}
+lần lượt là điểm ngữ nghĩa với câu hỏi, điểm của đường tốt nhất chứa quy tắc, điểm của seed, thưởng khi quy tắc được truy xuất trực tiếp và thưởng khi quy tắc nằm trên đường ưu tiên. Trọng số của đồ thị và đường cao để giữ lại quy tắc ở bước thứ hai, dù câu hỏi chủ yếu nhắc đến sự kiện ở đầu chuỗi. Với \exid, quy tắc 106 đạt $0{,}32\cdot0{,}653+0{,}36\cdot0{,}705+0{,}10\cdot0{,}603+0{,}07\cdot0{,}653+0{,}15\cdot1{,}0=0{,}719$ (hạng 1), còn quy tắc 47 đạt 0,642 (hạng 2).
+
+\subsection{Bước 4: xác minh LegalSCM}
+
+\subsubsection{Ngữ nghĩa ba giá trị}
+
+Mỗi sự kiện $i$ được gắn với một biến
+\begin{equation}
+X_i\in\{1,0,\bot\},
+\end{equation}
+lần lượt là TRUE, FALSE và UNKNOWN. Giá trị $\bot$ biểu diễn việc thiếu hoặc xung đột hỗ trợ, không phải một giá trị số nằm giữa 0 và 1. Ngữ nghĩa suy luận có ba nguyên tắc:
+\begin{itemize}
+  \item một quy tắc kích hoạt khi \emph{mọi} điều kiện trong thân được thỏa (phép hội trong quy tắc);
+  \item một hệ quả đúng khi \emph{ít nhất một} quy tắc có hệ quả đó kích hoạt (phép tuyển giữa các quy tắc);
+  \item quá trình được lặp cho đến khi trạng thái không đổi (điểm bất động).
+\end{itemize}
+
+\subsubsection{Biểu diễn incidence thưa}
+\label{sec:sparse}
+
+Trạng thái của sự kiện được mã hóa bằng hai kênh hỗ trợ:
+\begin{equation}
+(t_i,f_i)=\begin{cases}(1,0), & X_i=1,\\ (0,1), & X_i=0,\\ (0,0), & X_i=\bot.\end{cases}
+\end{equation}
+Đặt $n=|V|$ và $p=|\mathcal R|$. Thân quy tắc được biểu diễn bằng hai ma trận $\mathbf B^{+},\mathbf B^{-}\in\{0,1\}^{p\times n}$ cho literal dương và âm. Đầu quy tắc được biểu diễn bằng $\mathbf H^{+},\mathbf H^{-}\in\{0,1\}^{n\times p}$. Với $\mathbf k=(\mathbf B^{+}+\mathbf B^{-})\mathbf 1$ là số literal trong thân mỗi quy tắc, vector thân thỏa và vector kích hoạt là
+\begin{equation}
+\mathbf b=\mathbb I\big[\mathbf B^{+}\mathbf t+\mathbf B^{-}\mathbf f=\mathbf k\big],\qquad
+\mathbf a=\mathbf b\odot(\mathbf 1-\mathbf e),
+\label{eq:activation}
+\end{equation}
+trong đó $\mathbf e$ đánh dấu các ngoại lệ đang hoạt động. Điều kiện bằng $\mathbf k$ yêu cầu mọi literal trong thân được thỏa, tức là phép hội. Hỗ trợ cho đầu quy tắc được tổng hợp bởi
+\begin{equation}
+\mathbf d^{+}=\mathbb I\big[\mathbf H^{+}\mathbf a\ge 1\big],\qquad
+\mathbf d^{-}=\mathbb I\big[\mathbf H^{-}\mathbf a\ge 1\big].
+\label{eq:support}
+\end{equation}
+Phép đặt ngưỡng $\ge 1$ biểu diễn phép tuyển giữa các quy tắc độc lập có cùng hệ quả. Vì vậy $(A\wedge B)\to Y$ được mã hóa thành một quy tắc có hai literal, còn $(A\vee B)\to Y$ được tách thành hai quy tắc $A\to Y$ và $B\to Y$. Trạng thái factual là điểm bất động
+\begin{equation}
+\mathbf x^{F}=\operatorname{Fix}\big(\Phi_{\mathcal R},\mathbf x^{(0)}\big).
+\label{eq:fix}
+\end{equation}
+
+Trong thực nghiệm, $\mathbf B^{+}\in\{0,1\}^{2884\times1814}$ và $\mathbf H^{+}\in\{0,1\}^{1814\times2884}$, mỗi ma trận có 2.884 phần tử khác 0. $\mathbf B^{-}$, $\mathbf H^{-}$ và tập ngoại lệ đều rỗng. Có 187 sự kiện được ít nhất hai quy tắc hỗ trợ, tức là có phép tuyển. Chương trình chạy đánh giá các quy tắc thưa bằng suy luận ký hiệu tương đương thay vì nhân ma trận dày. Engine hỗ trợ thân quy tắc nhiều literal, nhưng dữ liệu hiện tại chỉ có đúng một tiền đề dương trong mỗi quy tắc. Do đó phép hội chưa được kiểm chứng bằng thực nghiệm trong luận văn này.
+
+\subsubsection{Quy ước cài đặt}
+
+Biểu diễn hình thức ở trên quy định rằng chỉ có hỗ trợ dương cho TRUE, chỉ có hỗ trợ âm cho FALSE, còn không có hỗ trợ hoặc hỗ trợ xung đột cho UNKNOWN. Cài đặt dùng trong thực nghiệm bổ sung hai quy ước:
+\begin{itemize}
+  \item \textbf{Thế giới đóng cho sự kiện nội sinh:} một sự kiện là hệ quả của ít nhất một quy tắc được gán FALSE khi không có quy tắc nào sinh ra nó.
+  \item \textbf{Sự kiện gốc:} một sự kiện không là hệ quả của quy tắc nào giữ giá trị UNKNOWN cho đến khi được cung cấp trong ngữ cảnh. Hỗ trợ xung đột cho UNKNOWN.
+\end{itemize}
+
+Bảng~\ref{tab:fixpoint} minh họa phép lặp điểm bất động với ví dụ \exid. Ban đầu chỉ sự kiện seed được gán TRUE. Sau vòng thứ nhất, quy tắc 47 kích hoạt và suy ra \textit{Vượt quá giới hạn PVCĐ}. Sau vòng thứ hai, quy tắc 106 kích hoạt và suy ra \textit{Có tình tiết giảm nhẹ TNHS}. Phép lặp hội tụ sau ba vòng, mọi bước đều có quy tắc kích hoạt và không có xung đột, nên outcome là TRUE.
+
+\begin{table}[H]
+\centering
+\caption{Phép lặp điểm bất động factual với ví dụ \exid{} (--: chưa suy ra)}
+\label{tab:fixpoint}
+{\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}l >{\centering\arraybackslash}p{3.3cm} >{\centering\arraybackslash}p{3.3cm} >{\centering\arraybackslash}p{3.3cm}@{}}
+\toprule
+\textbf{Vòng} & \textbf{Chống trả rõ ràng quá mức} & \textbf{Vượt quá giới hạn PVCĐ} & \textbf{Có tình tiết giảm nhẹ TNHS}\\
+\midrule
+Ngữ cảnh ban đầu & \cellcolor{schemaGreen!22}TRUE & -- & --\\
+Sau quy tắc 47 & \cellcolor{schemaGreen!22}TRUE & \cellcolor{schemaGreen!22}TRUE & --\\
+Sau quy tắc 106 & \cellcolor{schemaGreen!22}TRUE & \cellcolor{schemaGreen!22}TRUE & \cellcolor{schemaGreen!22}TRUE\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsubsection{Can thiệp cấu trúc và chẩn đoán xóa nút}
+
+Gọi $\mathcal M(P^{*})=\{v_1,\dots,v_{h-1}\}$ là tập sự kiện trung gian của đường chính và $m\in\mathcal M(P^{*})$. Hệ thống phân biệt hai phép toán (Hình~\ref{fig:do_vs_delete}).
+
+\textbf{Chẩn đoán tô-pô.} Phép xóa nút tạo đồ thị $G^{-m}=G[V\setminus\{m\}]$ và kiểm tra
+\begin{equation}
+\rho_{\text{top}}(s,Y\mid m)=\mathbb I\big[\,Y\ \text{đạt được từ}\ s\ \text{trong}\ G^{-m}\,\big],
+\end{equation}
+với giới hạn 3 bước và 30 đường. Phép toán này chỉ hỏi ``còn đường khác không?'' và không được dùng làm định nghĩa phản thực.
+
+\textbf{Can thiệp cấu trúc.} Phép can thiệp $do(X_m=0)$, với $0\equiv\text{FALSE}$, cố định $m$ bằng FALSE và vô hiệu hóa mọi quy tắc có đầu là $m$:
+\begin{equation}
+\mathcal R^{do(X_m=0)}=\{r\in\mathcal R\mid \operatorname{var}(\operatorname{head}(r))\neq m\}.
+\end{equation}
+Trạng thái phản thực được suy luận lại:
+\begin{equation}
+\mathbf x^{CF(m)}=\operatorname{Fix}\Big(\Phi_{\mathcal R^{do(X_m=0)}},\ \mathbf x^{(0)}[X_m\leftarrow0]\Big).
+\end{equation}
+Vai trò của $m$ đối với đích $Y$ được phân loại bởi
+\begin{equation}
+\nu(m;Y)=\begin{cases}
+\text{NECESSARY}, & x_Y^{F}=1,\ x_Y^{CF(m)}=0,\\
+\text{NON\_NECESSARY}, & x_Y^{F}=1,\ x_Y^{CF(m)}=1,\\
+\text{chưa xác định}, & \text{các trường hợp còn lại.}
+\end{cases}
+\end{equation}
+Đây là can thiệp tương đối với mô hình quy tắc đã mã hóa, không có bước abduction đối với biến ngoại sinh. Nó không phải ước lượng hiệu ứng nhân quả thống kê.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\footnotesize]
+  \begin{scope}
+  \node[font=\footnotesize\bfseries] at (1.7,1.2) {(a) Xóa nút (chẩn đoán tô-pô)};
+  \node[tnode=schemaGray] (a) at (0,0) {$A$};
+  \node[tnode=schemaGray] (m) at (1.7,0.55) {$m$};
+  \node[tnode=schemaGray] (d) at (1.7,-0.55) {$D$};
+  \node[tnode=schemaGray] (y) at (3.4,0) {$Y$};
+  \draw[flow] (a) -- (m); \draw[flow] (m) -- (y);
+  \draw[flow,dashed] (a) -- (d); \draw[flow,dashed] (d) -- (y);
+  \draw[schemaRed,line width=1.2pt] (m.north west) -- (m.south east) (m.north east) -- (m.south west);
+  \node[tag] at (1.7,-1.3) {hỏi: còn đường khác tới $Y$?};
+  \end{scope}
+  \begin{scope}[xshift=8cm]
+  \node[font=\footnotesize\bfseries] at (1.7,1.2) {(b) Can thiệp $do(X_m=0)$};
+  \node[tnode=stepVerify] (a2) at (0,0) {$A$};
+  \node[tnode=stepVerify,fill=schemaRed!12] (m2) at (1.7,0.55) {$m$ = FALSE};
+  \node[tnode=stepVerify] (d2) at (1.7,-0.55) {$D$};
+  \node[tnode=stepVerify] (y2) at (3.4,0) {$Y$};
+  \draw[flow,dotted] (a2) -- node[midway,font=\footnotesize\bfseries,text=schemaRed]{$\times$} (m2);
+  \draw[flow] (m2) -- (y2);
+  \draw[flow,dashed] (a2) -- (d2); \draw[flow,dashed] (d2) -- (y2);
+  \node[tag] at (1.7,-1.3) {hỏi: theo luật, $Y$ còn được suy ra?};
+  \end{scope}
+\end{tikzpicture}
+\caption{Phân biệt chẩn đoán xóa nút và can thiệp cấu trúc}
+\label{fig:do_vs_delete}
+\end{figure}
+
+Câu hỏi \texttt{BLHS\_MH\_0223} minh họa phép can thiệp. Câu hỏi hỏi có thể bỏ qua bước \textit{Tình thế cấp thiết} để kết luận trực tiếp hay không. Ở thế giới factual, \textit{Gây thiệt hại nhỏ hơn để tránh thiệt hại lớn hơn} $\rightarrow$ \textit{Tình thế cấp thiết} $\rightarrow$ \textit{Không bị coi là tội phạm} đều TRUE. Sau $do(\text{Tình thế cấp thiết}=0)$, quy tắc 49 bị vô hiệu hóa và quy tắc 50 không còn kích hoạt, nên \textit{Không bị coi là tội phạm} chuyển từ TRUE sang FALSE. Sự kiện trung gian được phân loại NECESSARY, và quyết định là \labRej{} với điểm 0,723, đã commit.
+
+\subsubsection{Ba route xác minh}
+
+Bộ xác minh chọn route theo dạng câu hỏi bằng các dấu hiệu từ vựng (Bảng~\ref{tab:routes}). Chỉ đường chính (path 0) được xác minh cấu trúc. Các đường phụ chỉ được kiểm tra tô-pô.
+
+\begin{table}[H]
+\centering
+\caption{Ba route xác minh theo loại câu hỏi}
+\label{tab:routes}
+{\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}p{2.9cm} L{0.8} L{1.2} c@{}}
+\toprule
+\textbf{Route} & \textbf{Dạng câu hỏi} & \textbf{Cách xác minh} & \textbf{Số câu}\\
+\midrule
+FACTUAL & ``$A$ có dẫn đến $Y$?'' (hỏi xuôi hoặc ngược)
+  & Gán seed = TRUE; yêu cầu outcome TRUE, mọi bước có quy tắc kích hoạt, không xung đột & 230\\
+DIRECT & ``$A$ trực tiếp gây ra $Y$?''
+  & Ground hai đầu mút (độ tin cậy $\ge0{,}80$), rồi kiểm tra cạnh $A\to Y$ & 13\\
+INTERVENTION & ``Bỏ qua bước $m$, $Y$ còn xảy ra?''
+  & Ground sự kiện trung gian ($\ge0{,}80$), chạy $do(X_m=0)$, suy luận lại điểm bất động & 7\\
+\bottomrule
+\end{tabularx}}
+\end{table}
+
+\textbf{Route FACTUAL} áp dụng cho câu hỏi thông thường như \exid. Ngữ cảnh duy nhất là $\{\text{seed}: \text{TRUE}\}$. Đường được chấp nhận khi outcome là TRUE, mọi bước có quy tắc kích hoạt và không có xung đột. \exid{} cho \labSup.
+
+\textbf{Route DIRECT} áp dụng cho khẳng định quan hệ trực tiếp. Ví dụ \texttt{BLHS\_MH\_0221} hỏi: ``Nhận định \textit{Chống trả rõ ràng quá mức cần thiết} trực tiếp gây ra \textit{Chịu trách nhiệm hình sự} mà không cần sự kiện trung gian là đúng hay sai?''. Hai đầu mút được ground với độ tin cậy 1,0. Đồ thị chỉ có đường đi qua \textit{Vượt quá giới hạn PVCĐ} (quy tắc 47 rồi quy tắc 48, Hình~\ref{fig:graph_slice}), không có cạnh trực tiếp, nên quyết định là \labRej.
+
+\textbf{Route INTERVENTION} áp dụng khi câu hỏi nêu rõ việc bỏ qua sự kiện trung gian hoặc hỏi về tính cần thiết, như ví dụ \texttt{BLHS\_MH\_0223} ở trên.
+
+\subsubsection{Cổng commit chọn lọc}
+
+Kết quả của bộ xác minh chỉ có thẩm quyền khi bốn điều kiện cùng đạt (Hình~\ref{fig:commit}):
+\begin{equation}
+G_{\text{commit}}=\mathbb I\big[g_{\text{ground}}\wedge g_{\text{path}}\wedge(s_{\text{SCM}}\ge\tau)\wedge g_{\text{consistent}}\big],\qquad \tau=0{,}55,
+\end{equation}
+trong đó $g_{\text{ground}}$ là điều kiện grounding đạt, $g_{\text{path}}$ là điều kiện có đường chính hợp lệ với mọi bước được quy tắc hỗ trợ, $s_{\text{SCM}}$ là điểm tin cậy của bộ xác minh và $g_{\text{consistent}}$ là điều kiện trạng thái nhất quán, không xung đột. Quyết định và bằng chứng cuối được chọn bởi
+\begin{equation}
+z=\begin{cases}z_{\text{SCM}}, & G_{\text{commit}}=1,\\ z_{\text{LLM}}, & G_{\text{commit}}=0,\end{cases}\qquad
+\mathcal E^{*}=\begin{cases}\mathcal E_{\text{verified}}, & G_{\text{commit}}=1,\\ \mathcal E_{\text{path}}, & G_{\text{commit}}=0.\end{cases}
+\end{equation}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\footnotesize]
+  \node[stepnode=stepVerify,text width=2.3cm] (v) at (0,0) {\textbf{Bước 4}\\quyết định + audit};
+  \node[draw=stepVerify,fill=stepVerify!10,shape=diamond,aspect=1.7,inner sep=0.5pt,
+        line width=0.7pt,font=\footnotesize\bfseries] (g) at (3.3,0) {Đạt cổng?};
+  \node[stepnode=stepVerify,text width=3.6cm,minimum height=0.55cm] (pass) at (7.2,0.6) {$z_{\text{SCM}}$ + bằng chứng đã xác minh};
+  \node[stepnode=schemaGray,text width=3.6cm,minimum height=0.55cm] (fail) at (7.2,-0.6) {giữ ngữ cảnh Bước 3; LLM tự quyết};
+  \node[stepnode=stepAnswer,text width=2.2cm] (llm) at (11.4,0) {\textbf{LLM}\\$\rightarrow (a,C)$};
+  \draw[flow] (v) -- (g);
+  \draw[flow] (g.north east) -- node[above left=-1pt,font=\footnotesize]{đạt} (pass.west);
+  \draw[flow,dashed] (g.south east) -- node[below left=-1pt,font=\footnotesize]{không đạt} (fail.west);
+  \draw[flow] (pass.east) -- (llm);
+  \draw[flow,dashed] (fail.east) -- (llm);
+\end{tikzpicture}
+\caption{Cổng commit chọn lọc giữa Bước 4 và Bước 5}
+\label{fig:commit}
+\end{figure}
+
+Khi cổng không đạt, hệ thống không ép kết quả thành \labUnc{} và không biến chẩn đoán tô-pô thành quyết định SCM. Thay vào đó, hệ thống giữ nguyên bằng chứng của Bước 3 và để LLM quyết định, giống như Causal Path RAG. Do đó Full LegalSCM là một hệ lai có chọn lọc: kết luận hình thức khi đủ căn cứ, quay về ngữ cảnh truy xuất khi không. Với \exid, đường chính hợp lệ, mọi bước có quy tắc kích hoạt, không có xung đột, outcome TRUE và $s_{\text{SCM}}=0{,}577\ge0{,}55$, nên trạng thái cổng là \code{VERIFIER\_COMMITTED}.
+
+\subsection{Bước 5: sinh câu trả lời}
+
+LLM nhận đầu vào
+\begin{equation}
+I_q=(q,P^{*},z,\mathcal E^{*})
+\end{equation}
+và sinh câu trả lời cùng trích dẫn $(a,C)=f_\theta(I_q)$. Prompt yêu cầu mô hình bám vào quyết định, bằng chứng và đường suy luận được cung cấp, và chỉ trích dẫn trong tập điều luật có trong bằng chứng. Mọi cấu hình dùng chung Qwen3-8B, prompt hệ thống, JSON schema, bộ phân tích đầu ra và seed. Không cấu hình nào dùng phương án dự phòng trích xuất (extractive fallback) khi LLM lỗi.
+
+Bên cạnh câu trả lời, hệ thống ghi bản kiểm toán gồm route được chọn, kết quả grounding, trạng thái can thiệp, quyết định commit, trạng thái fallback và bằng chứng cuối. Nhờ đó có thể kiểm tra độc lập từng thành phần: truy xuất, suy luận quy tắc, can thiệp và sinh câu trả lời.
+
+Bảng~\ref{tab:example_trace} tóm tắt đường đi của ví dụ \exid{} qua năm bước. Câu trả lời cuối là \labSup{} với nội dung ``Sự kiện trước là `Chống trả rõ ràng quá mức cần thiết'.'', trích dẫn Điều 22 và Điều 51, thời gian xử lý 2,83 giây.
+
+\begin{table}[H]
+\centering
+\caption{Ví dụ \exid{} qua năm bước của LegalSCM-RAG}
+\label{tab:example_trace}
+{\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}p{3cm} X@{}}
+\toprule
+\textbf{Bước} & \textbf{Kết quả}\\
+\midrule
+1 -- Đồ thị & Chuỗi quy tắc 47 (Điều 22) $\rightarrow$ quy tắc 106 (Điều 51) có sẵn trong đồ thị\\
+2 -- Bộ nhớ & EVENT \#2956, \#2957, \#3047 xếp đầu; RULE 106 có cosine 0,653\\
+3 -- Truy xuất & Hướng ngược; 33 đường ứng viên; $P_0$ đứng hạng 1 với điểm 0,705\\
+4 -- Xác minh & Route FACTUAL; hội tụ sau 3 vòng; outcome TRUE; $0{,}577\ge0{,}55$ nên commit\\
+5 -- Trả lời & \labSup; trích dẫn Điều 22, 51; 2,83 giây\\
+\bottomrule
+\end{tabularx}}
+\end{table}
+
+\subsection{Tóm tắt chương}
+
+Chương này đã trình bày LegalSCM-RAG gồm hai pha và năm bước. Pha ngoại tuyến biến BLHS thành 2.884 quy tắc, 1.814 sự kiện, một đồ thị dị thể và một bộ nhớ vector. Pha trực tuyến truy xuất và xếp hạng đường suy luận theo hướng câu hỏi, xác minh đường chính bằng mô hình quy tắc ba giá trị với ba route, và chỉ chuyển quyết định của bộ xác minh sang bước sinh khi cổng commit đạt. Chương tiếp theo đánh giá phương pháp này.
