@@ -1,0 +1,167 @@
+[
+ {
+  "check": "1. 'Có tổ chức' một mình không kích hoạt khung hình phạt nào",
+  "pass": true,
+  "detail": "v1 suy ra 44 sự kiện TRUE (ví dụ ['phat_tu_tu_10_nam_den_20_nam_hoac_tu_chung_than', 'phat_tien_tu_300_000_000_dong_den_1_000_000_000_dong_hoac_phat_tu_tu_06_thang_den_03_nam']); v2 suy ra 0"
+ },
+ {
+  "check": "2a. Điều 191, chỉ khoản 1: áp dụng khung 1",
+  "pass": true,
+  "detail": "{1: 'TRUE', 2: 'FALSE', 3: 'FALSE'}"
+ },
+ {
+  "check": "2b. Điều 191 + 'Có tổ chức': khung 2 thay khung 1 (ngoại lệ khoản nặng hơn)",
+  "pass": true,
+  "detail": "{1: 'FALSE', 2: 'TRUE', 3: 'FALSE'}"
+ },
+ {
+  "check": "2c. Thêm 'Pháo nổ 120 kg trở lên': khung 3",
+  "pass": true,
+  "detail": "{1: 'FALSE', 2: 'FALSE', 3: 'TRUE'}"
+ },
+ {
+  "check": "2d. do(thuộc khoản 3 = FALSE): khung 2 được khôi phục",
+  "pass": true,
+  "detail": "{1: 'FALSE', 2: 'TRUE', 3: 'FALSE'}"
+ },
+ {
+  "check": "2e. 'Có tổ chức' + hành vi nhưng chưa cấu thành tội: không áp dụng khung 2 (tình tiết định tính)",
+  "pass": true,
+  "detail": "FALSE"
+ },
+ {
+  "check": "2f. Ngoại lệ 'nếu không thuộc Điều 244': khi đã phạm tội theo Điều 244 thì không áp dụng Điều 191",
+  "pass": true,
+  "detail": "FALSE"
+ },
+ {
+  "check": "3a. Pháp nhân, khoản 3: chỉ áp dụng điểm c",
+  "pass": true,
+  "detail": "{'a': 'FALSE', 'b': 'FALSE', 'c': 'TRUE'}"
+ },
+ {
+  "check": "3b. Không phải pháp nhân: không áp dụng hình phạt của pháp nhân",
+  "pass": true,
+  "detail": "FALSE"
+ },
+ {
+  "check": "4. v1: Chống trả quá mức -> Vượt quá giới hạn PVCĐ -> Có tình tiết giảm nhẹ",
+  "pass": true,
+  "detail": "TRUE"
+ },
+ {
+  "check": "4. v2: Chống trả quá mức -> Vượt quá giới hạn PVCĐ -> Có tình tiết giảm nhẹ",
+  "pass": true,
+  "detail": "TRUE"
+ },
+ {
+  "check": "5a. Điều 72: đủ 4 điều kiện -> xóa án tích; thiếu 'đã lập công' -> không",
+  "pass": true,
+  "detail": "TRUE / FALSE"
+ },
+ {
+  "check": "5b. Điều 62: khả năng miễn (TRUE), chưa có quyết định (không miễn), có quyết định (miễn)",
+  "pass": true,
+  "detail": "('TRUE', 'FALSE', 'TRUE')"
+ },
+ {
+  "check": "5c. Điều 62: thiếu đề nghị của Viện trưởng VKS thì không phát sinh khả năng miễn",
+  "pass": true,
+  "detail": "FALSE"
+ },
+ {
+  "check": "5d. Điều 66: vi phạm ngoài thời gian thử thách không dẫn đến hủy tha tù; trong thời gian thử thách thì có thể",
+  "pass": true,
+  "detail": "('FALSE', 'TRUE')"
+ },
+ {
+  "check": "5e. Điều 66: đủ khoản 1 -> có thể tha tù; thuộc khoản 2 -> không",
+  "pass": true,
+  "detail": "('TRUE', 'FALSE')"
+ },
+ {
+  "check": "5f. Điều 14 khoản 1: thành lập nhóm tội phạm là chuẩn bị phạm tội, trừ trường hợp Điều 109/113/299",
+  "pass": true,
+  "detail": "('TRUE', 'FALSE')"
+ },
+ {
+  "check": "5g. Điều 14 khoản 3: người 14–16 tuổi chuẩn bị cướp (Điều 168) chịu TNHS; chuẩn bị Điều 134 thì không",
+  "pass": true,
+  "detail": "('TRUE', 'FALSE', 'FALSE')"
+ },
+ {
+  "check": "5h. Liên điều: chuẩn bị (Điều 14) + mục đích Điều 134 -> khung chuẩn bị phạm tội của Điều 134",
+  "pass": true,
+  "detail": "TRUE"
+ },
+ {
+  "check": "9a. Điều 191 k3 -> tội rất nghiêm trọng (Điều 9) -> thời hiệu 15 năm (Điều 27) -> quá 15 năm: không bị truy cứu",
+  "pass": true,
+  "detail": "('TRUE', 'TRUE', 'TRUE')"
+ },
+ {
+  "check": "9b. Điều 191 k1 (tiền/tù đến 05 năm) -> tội nghiêm trọng, không phải rất nghiêm trọng",
+  "pass": true,
+  "detail": "('TRUE', 'FALSE', 'TRUE') (khung k1 Điều 191: phạt tiền hoặc tù 06 tháng–05 năm => nghiêm trọng)"
+ },
+ {
+  "check": "9c. Thời hiệu được tính lại (Điều 27 khoản 3) -> chưa hết thời hiệu",
+  "pass": true,
+  "detail": "FALSE"
+ },
+ {
+  "check": "9d. Điều 109 (Chương XIII) -> không áp dụng thời hiệu (Điều 28): quá 20 năm vẫn bị truy cứu",
+  "pass": true,
+  "detail": "('TRUE', 'FALSE')"
+ },
+ {
+  "check": "9e. Điều 134 k3 (rất nghiêm trọng, thuộc danh mục Điều 12): người 14–16 tuổi vẫn bị áp dụng khung, chịu TNHS",
+  "pass": true,
+  "detail": "('TRUE', 'TRUE', 'TRUE')"
+ },
+ {
+  "check": "9f. Người 14–16 tuổi: không áp dụng khung k1 Điều 134 (ít nghiêm trọng), không áp dụng Điều 191 (ngoài danh mục); người chưa đủ 14 tuổi: không áp dụng khung nào",
+  "pass": true,
+  "detail": "('TRUE', 'FALSE', 'FALSE', 'FALSE')"
+ },
+ {
+  "check": "9g. Điều 14 khoản 3: người 14–16 tuổi chuẩn bị cướp (Điều 168) bị áp dụng khung chuẩn bị; chuẩn bị Điều 134 thì không",
+  "pass": true,
+  "detail": "('TRUE', 'FALSE')"
+ },
+ {
+  "check": "9h. Chuỗi liên điều Điều 17 -> 191 -> 9 -> 27: câu kết chặt chẽ -> có tổ chức -> khung 2 Điều 191 -> thời hiệu 10 năm",
+  "pass": true,
+  "detail": "('TRUE', 'TRUE', 'TRUE')"
+ },
+ {
+  "check": "6. Điều 19: hệ quả mang phạm vi 'về tội ...'",
+  "pass": true,
+  "detail": "['chiu_trach_nhiem_hinh_su__ve_toi_khong_to_giac_toi_pham', 'khong_chiu_trach_nhiem_hinh_su__ve_toi_khong_to_giac']"
+ },
+ {
+  "check": "7. Không có sự kiện 'Điều này/khoản này/tội này' dùng chung giữa các điều",
+  "pass": true,
+  "detail": "[]"
+ },
+ {
+  "check": "8. Không còn hệ quả chỉ là câu dẫn 'như sau:'",
+  "pass": true,
+  "detail": "[]"
+ },
+ {
+  "check": "10. Điều 317 được tách khỏi Điều 316: Điều 316 không còn quy tắc về an toàn thực phẩm, Điều 317 có khung riêng",
+  "pass": true,
+  "detail": "quy tắc thực phẩm còn ở Điều 316: 0; khung Điều 317: ['v2_d317_k1_khung', 'v2_d317_k2_khung', 'v2_d317_k3_khung', 'v2_d317_k4_khung']"
+ },
+ {
+  "check": "11. Điều 39, 40: người lớn phạm tội tại khoản 1 Điều 123 có thể bị tù chung thân, tử hình; người 15 tuổi vẫn chịu TNHS theo khoản 1 nhưng không",
+  "pass": true,
+  "detail": "('TRUE', 'TRUE', 'TRUE', 'FALSE', 'FALSE')"
+ },
+ {
+  "check": "12. Điều 112: chỉ biết hành vi thì đã phạm tội nhưng chưa xác định khoản; người tổ chức -> khoản 1; đồng phạm khác -> khoản 2; vẫn không áp dụng thời hiệu (Điều 28)",
+  "pass": true,
+  "detail": "('TRUE', 'FALSE', 'FALSE', 'TRUE', 'TRUE', 'FALSE')"
+ }
+]
