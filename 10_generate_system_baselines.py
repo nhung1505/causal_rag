@@ -25,6 +25,13 @@ full_legal_scm
 
 This runner never reads gold/evaluation fields while generating predictions
 and never falls back to an extractive answer generator.
+
+Label semantics
+---------------
+``--label-semantics v1`` (benchmark cũ) giữ nguyên prompt, contract và
+fingerprint của các lần chạy đã lưu. ``v2`` dùng cho benchmark v2: nhãn
+REJECT_DIRECT_CLAIM nghĩa là "nhận định bị bác bỏ" và UNCERTAIN có thể là đáp
+án đúng. Mặc định ``auto`` đọc ``metadata.label_semantics`` của benchmark.
 """
 
 from __future__ import annotations
@@ -40,6 +47,7 @@ import shutil
 import sys
 import time
 import traceback
+import unicodedata
 from collections import Counter
 from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import datetime, timezone
@@ -48,9 +56,21 @@ from typing import Any, Iterable, Mapping, Optional, Sequence
 from urllib import error, request
 
 
-RUNNER_VERSION = "1.2-intervention-audit-forced-binary"
+RUNNER_VERSION = "1.3-label-semantics-v2"
+# Giá trị v1 giữ nguyên để các lần chạy đã lưu vẫn so sánh được ở Bước 11.
 GENERATION_CONTRACT_VERSION = "1.1-policy-audited-ollama-json"
 PROMPT_VERSION = "1.1-decision-policy-audited"
+
+LABEL_SEMANTICS_CHOICES = ("v1", "v2")
+DEFAULT_LABEL_SEMANTICS = "auto"
+PROMPT_VERSIONS = {
+    "v1": PROMPT_VERSION,
+    "v2": "2.0-claim-refutation-labels",
+}
+GENERATION_CONTRACT_VERSIONS = {
+    "v1": GENERATION_CONTRACT_VERSION,
+    "v2": "2.0-claim-refutation-ollama-json",
+}
 
 MODES = (
     "llm_only",
@@ -88,8 +108,27 @@ DEFAULT_MAX_EVIDENCE = 8
 DEFAULT_SCM_COMMIT_THRESHOLD = 0.55
 DEFAULT_SCM_GROUNDING_THRESHOLD = 0.80
 DEFAULT_LLM_DECISION_POLICY = "abstain_allowed"
-LLM_DECISION_POLICIES = ("abstain_allowed", "forced_binary")
+LLM_DECISION_POLICIES = ("abstain_allowed", "forced_binary", "no_abstention")
+# forced_binary cấm UNCERTAIN (v1). Trên benchmark v2, UNCERTAIN có thể là đáp
+# án đúng nên v2 dùng no_abstention: chỉ cấm UNCERTAIN do thiếu căn cứ.
+LLM_DECISION_POLICIES_BY_SEMANTICS = {
+    "v1": ("abstain_allowed", "forced_binary"),
+    "v2": ("abstain_allowed", "no_abstention"),
+}
+DECISION_POLICY_TOKENS = {
+    "abstain_allowed": "ABSTENTION_ALLOWED",
+    "forced_binary": "FORCED_BINARY",
+    "no_abstention": "NO_ABSTENTION",
+}
+# Câu hỏi v2 nêu dữ kiện chưa biết bằng "Chưa xác định được ..." hoặc
+# "Chưa rõ ...". Chỉ dùng để đếm vi phạm NO_ABSTENTION trong audit.
+UNKNOWN_FACT_MARKER = re.compile(r"\b(?:chưa|không)\s+(?:xác\s+định|rõ)\b", re.IGNORECASE)
 DEFAULT_MIN_STRUCTURAL_INTERVENTIONS = 0
+SCM_FACTUAL_CONTEXT_CHOICES = ("seed_only", "query_grounded")
+DEFAULT_SCM_FACTUAL_CONTEXT = "seed_only"
+# Route của Bước 4 khi --scm-factual-context query_grounded (chỉ v2).
+QUERY_GROUNDED_ROUTE = "legal_scm_query_grounded"
+GROUNDED_DIRECT_RULE_ROUTE = "grounded_direct_rule"
 
 DEFAULT_CORPUS = "data/1_raw_data.json"
 DEFAULT_ARTICLE_INDEX = "data/baselines/vanilla_rag_articles.index"
@@ -421,8 +460,72 @@ Schema bắt buộc:
 }
 """.strip()
 
+# Prompt cho benchmark v2. Chỉ khác v1 ở định nghĩa nhãn (quy tắc 3) và chính
+# sách quyết định (quy tắc 4); các quy tắc còn lại giữ nguyên nội dung.
+COMMON_SYSTEM_PROMPT_V2 = """Bạn là hệ thống hỏi đáp pháp luật Việt Nam trong một thí nghiệm so sánh có kiểm soát.
+
+Mọi cấu hình đều phải tuân theo cùng các quy tắc sau:
+1. Đọc CONTEXT_POLICY trong yêu cầu. Với CLOSED_BOOK_INTERNAL_KNOWLEDGE, chỉ dùng tri thức nội tại của mô hình. Với EVIDENCE_ONLY, chỉ dùng evidence được cung cấp. Với VERIFIED_EVIDENCE_AND_AUTHORITATIVE_DECISION, chỉ dùng evidence và kết quả xác minh được cung cấp.
+2. Nếu AUTHORITATIVE_DECISION khác NONE, verification_decision phải sao chép chính xác giá trị đó và câu trả lời không được mâu thuẫn với nó.
+3. verification_decision có nghĩa như sau:
+   - SUPPORTED: nhận định trong câu hỏi đúng theo quy định; với câu hỏi mở không kèm nhận định, câu hỏi có đáp án xác định theo quy định.
+   - REJECT_DIRECT_CLAIM: nhận định trong câu hỏi sai theo quy định, ví dụ quy định dẫn tới một kết luận khác hoặc quan hệ được khẳng định không tồn tại.
+   - UNCERTAIN: kết luận phụ thuộc vào dữ kiện mà câu hỏi nêu là chưa xác định, hoặc căn cứ không đủ để kết luận.
+   Khi câu hỏi hỏi một nhận định "đúng, sai hay chưa đủ căn cứ để kết luận": đúng là SUPPORTED, sai là REJECT_DIRECT_CLAIM, chưa đủ căn cứ là UNCERTAIN.
+4. Đọc DECISION_POLICY. Với ABSTENTION_ALLOWED, trả UNCERTAIN khi kết luận phụ thuộc vào dữ kiện chưa xác định hoặc khi căn cứ không đủ. Với NO_ABSTENTION, chỉ trả UNCERTAIN khi câu hỏi nêu rõ một dữ kiện là chưa xác định và kết luận phụ thuộc vào dữ kiện đó; nếu chỉ thiếu căn cứ thì phải chọn SUPPORTED hoặc REJECT_DIRECT_CLAIM bằng suy luận tốt nhất. Trong mọi trường hợp không được bịa quy định, causal path, số điều luật hoặc kết quả can thiệp.
+5. Với cấu hình có evidence, citations chỉ được lấy từ AVAILABLE_CITATIONS. Với cấu hình closed-book, chỉ nêu số điều nếu thực sự chắc chắn.
+6. Không tạo rule_id, event_id hoặc citation dạng [E1] trong final_answer.
+7. Trả lời ngắn gọn, trực tiếp bằng tiếng Việt.
+8. Chỉ trả về một JSON object hợp lệ, không markdown và không văn bản ngoài JSON.
+
+Schema bắt buộc:
+{
+  "verification_decision": "SUPPORTED | REJECT_DIRECT_CLAIM | UNCERTAIN",
+  "decision_score": 0.0,
+  "final_answer": "câu trả lời ngắn gọn",
+  "citations": ["Điều 15", "Điều 57"]
+}
+""".strip()
+
+SYSTEM_PROMPTS = {
+    "v1": COMMON_SYSTEM_PROMPT,
+    "v2": COMMON_SYSTEM_PROMPT_V2,
+}
+
+
+def resolved_label_semantics(args: argparse.Namespace) -> str:
+    value = safe_string(getattr(args, "label_semantics", "v1")) or "v1"
+    return value if value in LABEL_SEMANTICS_CHOICES else "v1"
+
+
+def prompt_version_for(args: argparse.Namespace) -> str:
+    return PROMPT_VERSIONS[resolved_label_semantics(args)]
+
+
+def contract_version_for(args: argparse.Namespace) -> str:
+    return GENERATION_CONTRACT_VERSIONS[resolved_label_semantics(args)]
+
+
+def decision_policy_token(args: argparse.Namespace) -> str:
+    return DECISION_POLICY_TOKENS.get(
+        safe_string(getattr(args, "llm_decision_policy", "")),
+        "ABSTENTION_ALLOWED",
+    )
+
+
+def states_unknown_fact(question: str) -> bool:
+    text = unicodedata.normalize("NFC", safe_string(question))
+    return bool(UNKNOWN_FACT_MARKER.search(text))
+
 
 class CommonPromptBuilder:
+    def __init__(self, label_semantics: str = "v1") -> None:
+        if label_semantics not in LABEL_SEMANTICS_CHOICES:
+            raise ValueError(f"label_semantics không hợp lệ: {label_semantics!r}")
+        self.label_semantics = label_semantics
+        self.system_prompt = SYSTEM_PROMPTS[label_semantics]
+        self.prompt_version = PROMPT_VERSIONS[label_semantics]
+
     def build(
         self,
         *,
@@ -464,10 +567,10 @@ CONTEXT:
 
 Hãy trả về đúng JSON schema đã quy định."""
         metadata = {
-            "prompt_version": PROMPT_VERSION,
+            "prompt_version": self.prompt_version,
             "decision_policy": prepared.decision_policy,
-            "system_prompt_sha256": sha256_text(COMMON_SYSTEM_PROMPT),
-            "system_prompt_chars": len(COMMON_SYSTEM_PROMPT),
+            "system_prompt_sha256": sha256_text(self.system_prompt),
+            "system_prompt_chars": len(self.system_prompt),
             "user_prompt_chars": len(user_prompt),
             "context_chars": len(packed_context),
             "context_block_count": len(prepared.context_blocks),
@@ -475,7 +578,10 @@ Hãy trả về đúng JSON schema đã quy định."""
             "context_truncated": truncated,
             "max_context_chars": max_context_chars,
         }
-        return COMMON_SYSTEM_PROMPT, user_prompt, metadata
+        if self.label_semantics != "v1":
+            # Khóa chỉ xuất hiện ở v2 để metadata của lần chạy v1 không đổi.
+            metadata["label_semantics"] = self.label_semantics
+        return self.system_prompt, user_prompt, metadata
 
     @staticmethod
     def _pack_blocks(blocks: Sequence[str], max_chars: int) -> tuple[str, int, bool]:
@@ -732,7 +838,7 @@ def normalize_path_steps(path: Mapping[str, Any]) -> list[dict[str, Any]]:
             + ([raw.get("article_id")] if raw.get("article_id") is not None else []),
             normalizer=normalize_id,
         )
-        output.append({
+        step = {
             "hop": safe_int(raw.get("hop"), index),
             "source_event_id": source_id,
             "source_event_name": safe_string(raw.get("source_event_name")),
@@ -740,7 +846,16 @@ def normalize_path_steps(path: Mapping[str, Any]) -> list[dict[str, Any]]:
             "target_event_name": safe_string(raw.get("target_event_name")),
             "rule_ids": rule_ids,
             "article_ids": article_ids,
-        })
+        }
+        # Chỉ có khi Bước 3 chạy conjunction-aware (graph v2).
+        co_conditions = [
+            dict(item)
+            for item in raw.get("co_conditions") or []
+            if isinstance(item, Mapping)
+        ]
+        if co_conditions:
+            step["co_conditions"] = co_conditions
+        output.append(step)
     output.sort(key=lambda item: safe_int(item.get("hop"), 0))
     for index, item in enumerate(output, start=1):
         item["hop"] = index
@@ -941,12 +1056,23 @@ def format_causal_context(
         )
         step_lines = []
         for step in steps:
+            # Điều kiện phải cùng có mặt để quy tắc nhiều điều kiện áp dụng.
+            co_text = "; ".join(
+                f"{safe_string(item.get('rule_id')) or 'N/A'}: "
+                + ", ".join(
+                    safe_string(name)
+                    for name in (item.get("event_names") or item.get("event_ids") or [])
+                )
+                for item in step.get("co_conditions") or []
+                if item.get("event_ids")
+            )
             step_lines.append(
                 f"Hop {step['hop']}: "
                 f"{step.get('source_event_name') or step.get('source_event_id')} -> "
                 f"{step.get('target_event_name') or step.get('target_event_id')} | "
                 f"rules={','.join(step.get('rule_ids') or []) or 'N/A'} | "
                 f"articles={','.join(step.get('article_ids') or []) or 'N/A'}"
+                + (f" | co-conditions={co_text}" if co_text else "")
             )
         blocks.append(
             f"[CAUSAL PATH P{primary_path_id}]\n"
@@ -1061,6 +1187,15 @@ def detect_scm_guard(
         0.0,
     )
 
+    # query_grounded (v2): UNCERTAIN là một kết luận khi nhận định đúng ở một
+    # số thế giới và sai ở các thế giới khác do dữ kiện chưa xác định.
+    query_grounded_route = verification_route == QUERY_GROUNDED_ROUTE
+    derived_uncertain = bool(
+        query_grounded_route
+        and original_decision == UNCERTAIN
+        and analysis.get("uncertain_from_unknown_facts") is True
+    )
+
     status = "VERIFIER_COMMITTED"
     commit_reason = "Verifier decision passed the selective commit gate."
     verifier_commit = True
@@ -1095,7 +1230,7 @@ def detect_scm_guard(
             "PRIMARY_PATH_CONTEXT_MISMATCH",
             "Verifier chọn path khác Step-3 path 0 trong khi context rerank bị tắt.",
         )
-    if original_decision == UNCERTAIN:
+    if original_decision == UNCERTAIN and not derived_uncertain:
         reject_gate(
             "DECISION_UNCERTAIN",
             "Verifier trả UNCERTAIN nên không được authoritative commit.",
@@ -1111,7 +1246,51 @@ def detect_scm_guard(
             "Structural fallback bị chặn; dùng exact Step-3 context.",
         )
 
-    if claim_type == "DIRECT_CAUSAL_CLAIM":
+    if query_grounded_route:
+        signal_source = safe_string(
+            analysis.get("counterfactual_signal_source")
+        )
+        if not legal_scm_loaded:
+            reject_gate(
+                "SCM_NOT_LOADED",
+                "query_grounded cần LegalSCM.",
+            )
+        if primary_status != "SUPPORTED":
+            reject_gate(
+                "QG_PRIMARY_NOT_RESOLVED",
+                "Bước 4 chưa đánh giá được nhận định trên Step-3 path 0.",
+            )
+        if analysis.get("grounding_complete") is not True:
+            reject_gate(
+                "QG_GROUNDING_INCOMPLETE",
+                "Chưa ánh xạ được mọi mệnh đề của tình huống vào LegalSCM.",
+            )
+        if analysis.get("claim_anchored_on_primary_path") is not True:
+            reject_gate(
+                "QG_CLAIM_NOT_ANCHORED",
+                "Nhận định không được neo vào Step-3 path 0.",
+            )
+        if safe_int(analysis.get("world_count"), 0) < 1:
+            reject_gate(
+                "QG_NO_WORLD",
+                "Không có thế giới suy luận nào.",
+            )
+        if conflict_count or safe_int(analysis.get("world_conflict_count"), 0):
+            reject_gate(
+                "QG_WORLD_STATE_CONFLICT",
+                "Thế giới suy luận có event-state conflict.",
+            )
+        if (
+            not bool(analysis.get("structural_result_used"))
+            or signal_source != "legal_scm_world_state"
+        ):
+            reject_gate(
+                "STRUCTURAL_WORLD_STATE_NOT_USED",
+                "Verdict không dựa trên LegalSCM world-state.",
+            )
+
+    elif claim_type == "DIRECT_CAUSAL_CLAIM":
+        direct_rule_route = verification_route == GROUNDED_DIRECT_RULE_ROUTE
         grounded_cause = safe_string(
             analysis.get("grounded_cause_event_node")
             or analysis.get("grounded_cause_event_id")
@@ -1120,11 +1299,24 @@ def detect_scm_guard(
             analysis.get("grounded_effect_event_node")
             or analysis.get("grounded_effect_event_id")
         )
-        edge_exists = analysis.get("grounded_direct_edge_exists")
-        if verification_route != "grounded_direct_edge_topology":
+        # query_grounded xét quan hệ trực tiếp ở mức quy tắc (một điều kiện).
+        edge_exists = analysis.get(
+            "grounded_direct_rule_exists"
+            if direct_rule_route
+            else "grounded_direct_edge_exists"
+        )
+        if verification_route not in {
+            "grounded_direct_edge_topology",
+            GROUNDED_DIRECT_RULE_ROUTE,
+        }:
             reject_gate(
                 "DIRECT_ROUTE_MISMATCH",
                 "Direct claim không được xác minh bằng grounded topology route.",
+            )
+        if direct_rule_route and not legal_scm_loaded:
+            reject_gate(
+                "SCM_NOT_LOADED",
+                "Kiểm tra quy tắc trực tiếp cần LegalSCM.",
             )
         if (
             endpoint_confidence < grounding_threshold
@@ -1283,6 +1475,30 @@ def detect_scm_guard(
         "original_decision_score": original_score,
         "effective_decision": effective_decision,
         "effective_decision_score": effective_score,
+        # Chỉ có ở route query_grounded để guard của v1 giữ nguyên.
+        **(
+            {
+                "query_grounded": {
+                    "derived_uncertain": derived_uncertain,
+                    "grounding_complete": analysis.get("grounding_complete"),
+                    "claim_anchored_on_primary_path": analysis.get(
+                        "claim_anchored_on_primary_path"
+                    ),
+                    "claim_anchor_level": safe_string(
+                        analysis.get("claim_anchor_level")
+                    ),
+                    "world_count": safe_int(analysis.get("world_count"), 0),
+                    "world_conflict_count": safe_int(
+                        analysis.get("world_conflict_count"), 0
+                    ),
+                    "fallback_reason": safe_string(
+                        analysis.get("structural_fallback_reason")
+                    ),
+                }
+            }
+            if query_grounded_route
+            else {}
+        ),
     }
 
 
@@ -1294,7 +1510,8 @@ class SystemBaselineRunner:
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
         self.mode = args.mode
-        self.prompt_builder = CommonPromptBuilder()
+        self.label_semantics = resolved_label_semantics(args)
+        self.prompt_builder = CommonPromptBuilder(self.label_semantics)
         self.generator = CommonOllamaJSONGenerator(
             base_url=args.ollama_url,
             model=args.model,
@@ -1354,11 +1571,7 @@ class SystemBaselineRunner:
         return PreparedContext(
             mode=self.mode,
             policy="CLOSED_BOOK_INTERNAL_KNOWLEDGE",
-            decision_policy=(
-                "FORCED_BINARY"
-                if self.args.llm_decision_policy == "forced_binary"
-                else "ABSTENTION_ALLOWED"
-            ),
+            decision_policy=decision_policy_token(self.args),
             retrieval_payload={
                 "retrieval_type": "none",
                 "retrieved_rule_ids": [],
@@ -1374,11 +1587,7 @@ class SystemBaselineRunner:
                 "retrieval_enabled": False,
                 "causal_graph_enabled": False,
                 "counterfactual_verification_enabled": False,
-                "decision_policy": (
-                    "FORCED_BINARY"
-                    if self.args.llm_decision_policy == "forced_binary"
-                    else "ABSTENTION_ALLOWED"
-                ),
+                "decision_policy": decision_policy_token(self.args),
             },
         )
 
@@ -1489,6 +1698,12 @@ class SystemBaselineRunner:
             min_event_score=self.args.min_event_score,
             min_rule_score=self.args.min_rule_score,
             direction=self.args.direction,
+            # Chỉ truyền khi bật để lời gọi v1 giữ nguyên.
+            **(
+                {"conjunction_aware": True}
+                if getattr(self.args, "conjunction_aware_retrieval", False)
+                else {}
+            ),
         )
         return to_serializable(result)
 
@@ -1534,6 +1749,11 @@ class SystemBaselineRunner:
             reject_threshold=self.args.reject_threshold,
             allow_primary_path_switch=bool(
                 getattr(self.args, "allow_verified_context_rerank", False)
+            ),
+            factual_context_mode=getattr(
+                self.args,
+                "scm_factual_context",
+                DEFAULT_SCM_FACTUAL_CONTEXT,
             ),
         )
         payload = to_serializable(result)
@@ -1764,9 +1984,16 @@ class SystemBaselineRunner:
             authoritative_applied
             and generation.decision != prepared.authoritative_decision
         )
+        # NO_ABSTENTION chỉ vi phạm khi câu hỏi không nêu dữ kiện chưa biết nào.
         decision_policy_violation = bool(
-            prepared.decision_policy == "FORCED_BINARY"
-            and generation.decision == UNCERTAIN
+            generation.decision == UNCERTAIN
+            and (
+                prepared.decision_policy == "FORCED_BINARY"
+                or (
+                    prepared.decision_policy == "NO_ABSTENTION"
+                    and not states_unknown_fact(sample.question)
+                )
+            )
         )
         final_decision = (
             prepared.authoritative_decision
@@ -1800,7 +2027,7 @@ class SystemBaselineRunner:
             "question_type": sample.question_type,
             "method": METHOD_NAMES[self.mode],
             "baseline_version": RUNNER_VERSION,
-            "generation_contract_version": GENERATION_CONTRACT_VERSION,
+            "generation_contract_version": contract_version_for(self.args),
             "retrieved_rule_ids": prepared.retrieved_rule_ids,
             "retrieved_event_ids": prepared.retrieved_event_ids,
             "retrieved_article_ids": prepared.retrieved_article_ids,
@@ -1844,8 +2071,8 @@ class SystemBaselineRunner:
                 "method": METHOD_NAMES[self.mode],
                 "mode": self.mode,
                 "runner_version": RUNNER_VERSION,
-                "generation_contract_version": GENERATION_CONTRACT_VERSION,
-                "prompt_version": PROMPT_VERSION,
+                "generation_contract_version": contract_version_for(self.args),
+                "prompt_version": prompt_version_for(self.args),
                 "decision_policy": prepared.decision_policy,
                 "decision_policy_violation": decision_policy_violation,
                 "metric_applicability": applicability,
@@ -1897,7 +2124,7 @@ def build_error_prediction(
         "question_type": sample.question_type,
         "method": METHOD_NAMES[args.mode],
         "baseline_version": RUNNER_VERSION,
-        "generation_contract_version": GENERATION_CONTRACT_VERSION,
+        "generation_contract_version": contract_version_for(args),
         "retrieved_rule_ids": [],
         "retrieved_event_ids": [],
         "retrieved_article_ids": [],
@@ -1915,7 +2142,7 @@ def build_error_prediction(
             "method": METHOD_NAMES[args.mode],
             "mode": args.mode,
             "runner_version": RUNNER_VERSION,
-            "generation_contract_version": GENERATION_CONTRACT_VERSION,
+            "generation_contract_version": contract_version_for(args),
             "metric_applicability": metric_applicability(args.mode),
             "provider": "ollama",
             "model": args.model,
@@ -1994,6 +2221,24 @@ def configuration_payload(args: argparse.Namespace) -> dict[str, Any]:
         "scm_grounding_threshold": args.scm_grounding_threshold,
         "allow_verified_context_rerank": args.allow_verified_context_rerank,
         "include_uncertain": args.include_uncertain,
+        # Các khóa dưới chỉ được thêm khi khác giá trị v1, để fingerprint của
+        # các lần chạy v1 đã lưu không đổi và --resume vẫn dùng được.
+        **(
+            {"label_semantics": resolved_label_semantics(args)}
+            if resolved_label_semantics(args) != "v1"
+            else {}
+        ),
+        **(
+            {"scm_factual_context": args.scm_factual_context}
+            if getattr(args, "scm_factual_context", DEFAULT_SCM_FACTUAL_CONTEXT)
+            != DEFAULT_SCM_FACTUAL_CONTEXT
+            else {}
+        ),
+        **(
+            {"conjunction_aware_retrieval": True}
+            if getattr(args, "conjunction_aware_retrieval", False)
+            else {}
+        ),
     }
 
 
@@ -2128,8 +2373,9 @@ def save_predictions(
             "method": METHOD_NAMES[args.mode],
             "mode": args.mode,
             "runner_version": RUNNER_VERSION,
-            "generation_contract_version": GENERATION_CONTRACT_VERSION,
-            "prompt_version": PROMPT_VERSION,
+            "generation_contract_version": contract_version_for(args),
+            "prompt_version": prompt_version_for(args),
+            "label_semantics": resolved_label_semantics(args),
             "created_at_utc": utc_now_iso(),
             "benchmark": args.benchmark,
             "benchmark_metadata": dict(benchmark_metadata),
@@ -2177,6 +2423,16 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--mode", choices=MODES, required=True)
     parser.add_argument("--benchmark", default=DEFAULT_BENCHMARK)
+    parser.add_argument(
+        "--label-semantics",
+        choices=("auto",) + LABEL_SEMANTICS_CHOICES,
+        default=DEFAULT_LABEL_SEMANTICS,
+        help=(
+            "Nghĩa của nhãn trong prompt hệ thống. auto: v2 nếu benchmark có "
+            "metadata.label_semantics, ngược lại v1. v1 giữ nguyên prompt và "
+            "fingerprint của các lần chạy đã lưu."
+        ),
+    )
     parser.add_argument("--output", default="")
     parser.add_argument("--jsonl-output", default="")
     parser.add_argument("--errors-output", default="")
@@ -2220,8 +2476,9 @@ def parse_args() -> argparse.Namespace:
         default=DEFAULT_LLM_DECISION_POLICY,
         help=(
             "abstain_allowed giữ baseline bảo thủ hiện tại; forced_binary "
-            "yêu cầu LLM-only chọn SUPPORTED hoặc REJECT_DIRECT_CLAIM. "
-            "Mọi vi phạm vẫn được giữ nguyên và đếm trong audit."
+            "(chỉ v1) yêu cầu LLM-only chọn SUPPORTED hoặc REJECT_DIRECT_CLAIM; "
+            "no_abstention (chỉ v2) chỉ cho UNCERTAIN khi câu hỏi nêu dữ kiện "
+            "chưa xác định. Mọi vi phạm vẫn được giữ nguyên và đếm trong audit."
         ),
     )
 
@@ -2255,6 +2512,15 @@ def parse_args() -> argparse.Namespace:
         "--direction",
         choices=("forward", "backward", "both"),
         default="both",
+    )
+    causal.add_argument(
+        "--conjunction-aware-retrieval",
+        action="store_true",
+        help=(
+            "Bước 3 hạ điểm path đi qua quy tắc nhiều điều kiện khi câu hỏi "
+            "không nhắc tới các điều kiện còn lại (graph v2). Mặc định tắt "
+            "để giữ nguyên retrieval của v1."
+        ),
     )
 
     verifier = parser.add_argument_group("full LegalSCM")
@@ -2296,6 +2562,17 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     verifier.add_argument(
+        "--scm-factual-context",
+        choices=SCM_FACTUAL_CONTEXT_CHOICES,
+        default=DEFAULT_SCM_FACTUAL_CONTEXT,
+        help=(
+            "Ngữ cảnh thực tế cho LegalSCM ở Bước 4. seed_only (v1): chỉ đặt "
+            "seed của path là TRUE. query_grounded (chỉ nhãn v2): dựng các thế "
+            "giới từ dữ kiện của câu hỏi và đánh giá nhận định trong đó; chỉ "
+            "commit khi nhận định được neo vào Step-3 path 0."
+        ),
+    )
+    verifier.add_argument(
         "--minimum-structural-interventions",
         type=int,
         default=DEFAULT_MIN_STRUCTURAL_INTERVENTIONS,
@@ -2307,12 +2584,39 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def benchmark_label_semantics(benchmark_path: Path) -> str:
+    """Nghĩa nhãn do benchmark khai báo: v2 nếu có metadata.label_semantics."""
+
+    if not benchmark_path.exists():
+        raise FileNotFoundError(f"Không tìm thấy benchmark: {benchmark_path}")
+    payload = read_json(benchmark_path)
+    metadata = payload.get("metadata") if isinstance(payload, Mapping) else None
+    declared = metadata.get("label_semantics") if isinstance(metadata, Mapping) else None
+    return "v2" if isinstance(declared, Mapping) and declared else "v1"
+
+
+def resolve_label_semantics(args: argparse.Namespace) -> None:
+    declared = benchmark_label_semantics(Path(args.benchmark))
+    if args.label_semantics == "auto":
+        args.label_semantics = declared
+    elif args.label_semantics == "v1" and declared == "v2":
+        raise ValueError(
+            "Benchmark khai báo nhãn theo nghĩa v2 (metadata.label_semantics) "
+            "nhưng --label-semantics=v1. Prompt v1 mô tả REJECT_DIRECT_CLAIM "
+            "là bác bỏ quan hệ trực tiếp và không coi UNCERTAIN là đáp án; "
+            "dùng --label-semantics v2 hoặc auto."
+        )
+
+
 def derive_output_paths(args: argparse.Namespace) -> None:
     slug = model_slug(args.model)
-    base_dir = REPO_ROOT / "data" / "baselines" / "system_level"
+    # Lần chạy v2 ghi sang thư mục riêng để không ghi đè kết quả v1.
+    base_dir = REPO_ROOT / "data" / "baselines" / (
+        "system_level_v2" if resolved_label_semantics(args) == "v2" else "system_level"
+    )
     base_name = f"{args.mode}_{slug}"
-    if args.mode == "llm_only" and args.llm_decision_policy == "forced_binary":
-        base_name = f"{args.mode}_forced_binary_{slug}"
+    if args.mode == "llm_only" and args.llm_decision_policy != DEFAULT_LLM_DECISION_POLICY:
+        base_name = f"{args.mode}_{args.llm_decision_policy}_{slug}"
     output = resolve_repo_path(args.output) if args.output else base_dir / f"{base_name}_predictions.json"
     args.output = str(output)
     args.jsonl_output = str(
@@ -2389,6 +2693,37 @@ def validate_args(args: argparse.Namespace) -> None:
         raise ValueError(
             "--llm-decision-policy chỉ áp dụng cho mode llm_only."
         )
+    semantics = resolved_label_semantics(args)
+    allowed_policies = LLM_DECISION_POLICIES_BY_SEMANTICS[semantics]
+    if args.llm_decision_policy not in allowed_policies:
+        raise ValueError(
+            f"--llm-decision-policy={args.llm_decision_policy} không dùng được với "
+            f"label semantics {semantics}; chọn một trong {allowed_policies}."
+        )
+    if (
+        args.mode != "full_legal_scm"
+        and args.scm_factual_context != DEFAULT_SCM_FACTUAL_CONTEXT
+    ):
+        raise ValueError(
+            "--scm-factual-context chỉ áp dụng cho full_legal_scm."
+        )
+    if (
+        args.scm_factual_context != DEFAULT_SCM_FACTUAL_CONTEXT
+        and semantics != "v2"
+    ):
+        # query_grounded có thể commit UNCERTAIN; chỉ đúng nghĩa với nhãn v2.
+        raise ValueError(
+            f"--scm-factual-context={args.scm_factual_context} cần label "
+            "semantics v2 (benchmark v2)."
+        )
+    if (
+        getattr(args, "conjunction_aware_retrieval", False)
+        and args.mode not in {"causal_path_rag", "full_legal_scm"}
+    ):
+        raise ValueError(
+            "--conjunction-aware-retrieval chỉ áp dụng cho causal_path_rag "
+            "và full_legal_scm."
+        )
     if (
         args.mode != "full_legal_scm"
         and args.minimum_structural_interventions
@@ -2422,7 +2757,9 @@ def print_configuration(args: argparse.Namespace) -> None:
     print(f"Mode               : {args.mode}")
     print(f"Method             : {METHOD_NAMES[args.mode]}")
     print(f"Runner             : {RUNNER_VERSION}")
-    print(f"Generation contract: {GENERATION_CONTRACT_VERSION}")
+    print(f"Label semantics    : {resolved_label_semantics(args)}")
+    print(f"Prompt version     : {prompt_version_for(args)}")
+    print(f"Generation contract: {contract_version_for(args)}")
     print(f"Model              : {args.model}")
     print(f"Ollama             : {args.ollama_url}")
     print(f"Temperature        : {args.temperature}")
@@ -2430,6 +2767,8 @@ def print_configuration(args: argparse.Namespace) -> None:
     print(f"Context chars      : {args.max_context_chars}")
     print(f"Seed / thinking    : {args.seed} / {args.thinking}")
     print(f"Decision policy    : {args.llm_decision_policy}")
+    print(f"SCM factual context: {args.scm_factual_context}")
+    print(f"Conjunction-aware  : {getattr(args, 'conjunction_aware_retrieval', False)}")
     print(f"Minimum do() count : {args.minimum_structural_interventions}")
     print(f"Output             : {args.output}")
     print("Extractive fallback: DISABLED")
@@ -2444,6 +2783,7 @@ def print_configuration(args: argparse.Namespace) -> None:
 def main() -> int:
     args = parse_args()
     resolve_input_paths(args)
+    resolve_label_semantics(args)
     derive_output_paths(args)
     validate_args(args)
     print_configuration(args)
@@ -2586,7 +2926,9 @@ def main() -> int:
         "method": METHOD_NAMES[args.mode],
         "mode": args.mode,
         "runner_version": RUNNER_VERSION,
-        "generation_contract_version": GENERATION_CONTRACT_VERSION,
+        "generation_contract_version": contract_version_for(args),
+        "prompt_version": prompt_version_for(args),
+        "label_semantics": resolved_label_semantics(args),
         "run_started_at_utc": run_started_at,
         "completed_at_utc": utc_now_iso(),
         "elapsed_seconds": round(time.time() - wall_started, 6),

@@ -59,6 +59,13 @@ BRIDGE_EVENT_BONUS = 0.06
 # mở rộng tới path hai hop.
 PATH_SEARCH_CANDIDATE_MULTIPLIER = 20
 
+# Conjunction-aware scoring (tùy chọn, cho graph v2 có quy tắc nhiều điều
+# kiện). Điểm path được nhân với FLOOR + (1 - FLOOR) * support, trong đó
+# support của một hop là mức câu hỏi nhắc tới các điều kiện còn lại của quy
+# tắc tốt nhất trên cạnh đó (cosine chia cho cosine của event seed tốt nhất);
+# support của path là min theo hop.
+CONJUNCTION_SUPPORT_FLOOR = 0.4
+
 
 # ============================================================
 # DATA CLASSES
@@ -273,6 +280,48 @@ class CausalResourceStore:
         self._validate_resources()
         self._build_lookup_tables()
         self.causal_event_graph = self._build_causal_event_graph()
+        # Dựng khi lần đầu chạy conjunction-aware; v1 không dùng tới.
+        self._edge_co_conditions = None
+
+    def edge_co_conditions(
+        self,
+    ) -> dict[tuple[str, str], dict[str, tuple[str, ...]]]:
+        """(source, target) -> {rule_id: các EVENT node còn lại của quy tắc}.
+
+        Đọc thuộc tính ``co_conditions`` (event_id, phân tách bằng "|") của
+        cạnh CAUSES trong graph v2. Quy tắc một điều kiện có tuple rỗng.
+        Graph v1 không có ``rule_id`` trên cạnh nên trả về dict rỗng.
+        """
+
+        if self._edge_co_conditions is not None:
+            return self._edge_co_conditions
+
+        node_by_event_id = {
+            safe_string(data.get("event_id")): node_id
+            for node_id, data in self.graph.nodes(data=True)
+            if safe_string(data.get("node_type")) == "EVENT"
+            and safe_string(data.get("event_id"))
+        }
+        mapping: dict[tuple[str, str], dict[str, tuple[str, ...]]] = {}
+        edges = (
+            self.graph.edges(keys=True, data=True)
+            if self.graph.is_multigraph()
+            else ((u, v, None, d) for u, v, d in self.graph.edges(data=True))
+        )
+        for source, target, _, data in edges:
+            if safe_string(data.get("relation")) != "CAUSES":
+                continue
+            rule_id = safe_string(data.get("rule_id"))
+            if not rule_id:
+                continue
+            co_nodes = tuple(
+                node_by_event_id.get(event_id.strip(), f"EVENT::{event_id.strip()}")
+                for event_id in safe_string(data.get("co_conditions")).split("|")
+                if event_id.strip()
+            )
+            mapping.setdefault((source, target), {})[rule_id] = co_nodes
+        self._edge_co_conditions = mapping
+        return mapping
 
     def _load_graph(self) -> nx.MultiDiGraph:
         if not self.graph_path.exists():
@@ -1204,7 +1253,118 @@ class MultiHopCausalRetriever:
             + completion_bonus
         )
 
+        if getattr(self, "_conjunction_aware", False):
+            conjunction_support, _ = self._conjunction_support(
+                event_nodes=event_nodes,
+                steps=steps,
+            )
+            score *= (
+                CONJUNCTION_SUPPORT_FLOOR
+                + (1.0 - CONJUNCTION_SUPPORT_FLOOR) * conjunction_support
+            )
+
         return max(0.0, min(1.0, score))
+
+    # --------------------------------------------------------
+    # CONJUNCTION-AWARE SCORING (graph v2, tùy chọn)
+    # --------------------------------------------------------
+
+    def _co_condition_similarity(self, node_id: str) -> float:
+        """Mức câu hỏi nhắc tới một EVENT node, trong [0, 1]; có cache theo câu hỏi.
+
+        Bằng cosine(câu hỏi, event) chia cho cosine của event seed tốt nhất,
+        để không phụ thuộc thang cosine của mô hình embedding: điều kiện được
+        nhắc rõ như seed tốt nhất có support 1.
+        """
+
+        cache = self._co_condition_cache
+        if node_id not in cache:
+            memory_id = self.store.event_memory_id_by_node.get(node_id)
+            if memory_id is None:
+                cache[node_id] = 0.0
+            else:
+                score = float(
+                    self.store.embeddings[memory_id] @ self._active_query_vector
+                )
+                reference = max(self._conjunction_reference, 1e-6)
+                cache[node_id] = max(0.0, min(1.0, score / reference))
+        return cache[node_id]
+
+    def _conjunction_support(
+        self,
+        *,
+        event_nodes: list[str],
+        steps: list[CausalPathStep],
+    ) -> tuple[float, list[list[dict[str, Any]]]]:
+        """Mức câu hỏi hỗ trợ các điều kiện còn lại của quy tắc trên từng hop.
+
+        Với mỗi hop, mỗi quy tắc trên cạnh có support = min cosine(câu hỏi,
+        điều kiện còn lại); điều kiện đã nằm trên path tính là 1. Quy tắc một
+        điều kiện có support 1. Hop lấy quy tắc tốt nhất; path lấy min theo hop.
+        Trả về (support của path, chi tiết các quy tắc nhiều điều kiện theo hop).
+        """
+
+        co_conditions = self.store.edge_co_conditions()
+        on_path = set(event_nodes)
+        graph = self.store.causal_event_graph
+        path_support = 1.0
+        details: list[list[dict[str, Any]]] = []
+
+        for step in steps:
+            rules = co_conditions.get(
+                (step.source_event_node, step.target_event_node),
+                {},
+            )
+            hop_support = 1.0 if not rules else 0.0
+            hop_details: list[dict[str, Any]] = []
+            for rule_id in sorted(rules):
+                co_nodes = rules[rule_id]
+                scores = [
+                    1.0 if node in on_path else self._co_condition_similarity(node)
+                    for node in co_nodes
+                ]
+                rule_support = min(scores) if scores else 1.0
+                hop_support = max(hop_support, rule_support)
+                if co_nodes:
+                    hop_details.append({
+                        "rule_id": rule_id,
+                        "event_ids": [
+                            event_id_from_node(graph, node)
+                            if node in graph
+                            else node.removeprefix("EVENT::")
+                            for node in co_nodes
+                        ],
+                        "event_names": [
+                            event_name_from_node(graph, node)
+                            if node in graph
+                            else node.removeprefix("EVENT::")
+                            for node in co_nodes
+                        ],
+                        "support": round(rule_support, 6),
+                    })
+            path_support = min(path_support, hop_support)
+            details.append(hop_details)
+
+        return path_support, details
+
+    def _conjunction_payload(self, path: CausalPath) -> dict[str, Any]:
+        """asdict(path) kèm support theo hop; chỉ dùng khi conjunction-aware."""
+
+        payload = asdict(path)
+        support, details = self._conjunction_support(
+            event_nodes=path.event_nodes,
+            steps=path.steps,
+        )
+        payload["conjunction_support"] = round(support, 6)
+        payload["conjunction_factor"] = round(
+            CONJUNCTION_SUPPORT_FLOOR
+            + (1.0 - CONJUNCTION_SUPPORT_FLOOR) * support,
+            6,
+        )
+        for step_payload, hop_details in zip(payload["steps"], details):
+            if hop_details:
+                step_payload["co_conditions"] = hop_details
+        return payload
 
     # --------------------------------------------------------
     # STAGE 3: CANDIDATE RULE GENERATION
@@ -1627,6 +1787,7 @@ class MultiHopCausalRetriever:
         min_event_score: float = DEFAULT_MIN_EVENT_SCORE,
         min_rule_score: float = DEFAULT_MIN_RULE_SCORE,
         direction: str = "both",
+        conjunction_aware: bool = False,
     ) -> RetrievalResult:
         if event_top_k < 1:
             raise ValueError("event_top_k phải lớn hơn 0.")
@@ -1652,6 +1813,9 @@ class MultiHopCausalRetriever:
         )
         query_vector = self.store.encode_query(query)
         self._active_query_vector = query_vector
+        self._conjunction_aware = bool(conjunction_aware)
+        self._co_condition_cache: dict[str, float] = {}
+        self._conjunction_reference = 1.0
 
         semantic_hits = self.semantic_search(
             query_vector,
@@ -1669,6 +1833,12 @@ class MultiHopCausalRetriever:
             top_k=direct_rule_top_k,
             min_score=min_rule_score,
         )
+
+        if self._conjunction_aware:
+            self._conjunction_reference = max(
+                [seed.score for seed in event_seeds],
+                default=1.0,
+            )
 
         all_paths: list[CausalPath] = []
 
@@ -1750,13 +1920,25 @@ class MultiHopCausalRetriever:
                         PREFERRED_PATH_RULE_WEIGHT
                     ),
                 },
+                # Chỉ thêm khi bật để output v1 không đổi.
+                **(
+                    {
+                        "conjunction_aware": True,
+                        "conjunction_support_floor": CONJUNCTION_SUPPORT_FLOOR,
+                    }
+                    if self._conjunction_aware
+                    else {}
+                ),
             },
             retrieved_events=ranked_events,
             direct_rule_hits=[
                 asdict(hit) for hit in direct_rule_hits
             ],
             causal_paths=[
-                asdict(path) for path in all_paths
+                self._conjunction_payload(path)
+                if self._conjunction_aware
+                else asdict(path)
+                for path in all_paths
             ],
             evidence=[
                 asdict(item) for item in evidence
@@ -1785,10 +1967,21 @@ class MultiHopCausalRetriever:
                         for rule_id in path.rule_ids
                     }
                 ),
+                **(
+                    {
+                        "conjunction_reference_similarity": round(
+                            self._conjunction_reference, 6
+                        ),
+                    }
+                    if self._conjunction_aware
+                    else {}
+                ),
             },
         )
 
         del self._active_query_vector
+        self._conjunction_aware = False
+        self._co_condition_cache = {}
         return result
 
     @staticmethod
@@ -2010,6 +2203,14 @@ def parse_args() -> argparse.Namespace:
         ],
         default="both",
     )
+    parser.add_argument(
+        "--conjunction-aware",
+        action="store_true",
+        help=(
+            "Hạ điểm path đi qua quy tắc nhiều điều kiện khi câu hỏi không "
+            "nhắc tới các điều kiện còn lại (graph v2)."
+        ),
+    )
 
     return parser.parse_args()
 
@@ -2050,6 +2251,7 @@ def main() -> None:
         min_event_score=args.min_event_score,
         min_rule_score=args.min_rule_score,
         direction=args.direction,
+        conjunction_aware=args.conjunction_aware,
     )
 
     print_result_summary(result)

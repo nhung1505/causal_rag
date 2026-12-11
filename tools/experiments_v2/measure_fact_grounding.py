@@ -2,6 +2,8 @@
 """Đo độ chính xác của bộ ánh xạ dữ kiện (QueryFactGrounder, Bước 4) trên benchmark v2.
 
 Bộ ánh xạ chỉ đọc câu hỏi. Script này so kết quả với evaluation.gold_spec để chẩn đoán.
+claim_aligned dùng claim_parts + part_referents như chế độ query_grounded của Bước 4: mọi sự
+kiện trong nhận định của gold_spec phải nằm trong tập sự kiện mà các vế nói tới.
 Chạy: .venv-v2/bin/python tools/experiments_v2/measure_fact_grounding.py [--show 5]
 """
 from __future__ import annotations
@@ -64,9 +66,22 @@ def main() -> int:
         unknown_ids = {e for c in g["clauses"] if c["polarity"] == "UNKNOWN" for e in c["event_ids"]}
         gold_facts, gold_unknown = set(spec["facts"]), set(spec["unknown"])
         gold_do = set(spec["do"])
-        claim_event = spec["claim"].get("event") or spec["claim"]["events"][0]  # ALL_TRUE: xét hệ quả đầu
-        claim = grounder.claim_alignment(g["claim_text"], claim_event)
-        claim["best_event_ids"] = grounder.best_matches(g["claim_text"])[0] if g["claim_text"] else []
+        claim_events = spec["claim"].get("events") or [spec["claim"].get("event")]
+        claim_event = claim_events[0]
+        # Cùng cách Bước 4 (query_grounded) dùng: tách vế, tìm sự kiện của từng vế; vế "theo khoản k"
+        # cần điều luật của hành vi trong tình huống.
+        world = scm.infer({e: step4.EventState.TRUE if s == "TRUE" else step4.EventState.FALSE
+                           for e, s in g["context"].items()})
+        crime_articles = sorted({
+            int(m.group(1)) for e, s in world.states.items() if s is step4.EventState.TRUE
+            for m in [step4._CONDUCT_EVENT.match(e)] if m
+        })
+        part_refs = [grounder.part_referents(p, crime_articles)[0] for p in grounder.claim_parts(g["claim_text"])]
+        claim = {
+            "aligned": bool(part_refs) and all(part_refs)
+            and all(any(e in refs for refs in part_refs) for e in claim_events),
+            "best_event_ids": sorted({r for refs in part_refs for r in refs}),
+        }
         unknown_unmatched = [c for c in g["clauses"] if c["polarity"] == "UNKNOWN" and not c["event_ids"]]
         complete = bool(g["scenario_found"] and g["context"] and not g["unmatched_clauses"]
                         and not unknown_unmatched and not g["conflicting_event_ids"]
@@ -76,7 +91,7 @@ def main() -> int:
             "facts_no_false_positive": true_ids <= gold_facts,
             "unknown_exact": unknown_ids == gold_unknown,
             "do_exact": set(g["hypothetical_targets"]) == gold_do,
-            "claim_aligned": claim["aligned"] if spec["claim"]["type"] == "STATE_TRUE" else True,
+            "claim_aligned": claim["aligned"] if spec["claim"]["type"] in {"STATE_TRUE", "ALL_TRUE"} else True,
             "complete": complete,
         }
         checks["all_ok"] = all(checks.values())

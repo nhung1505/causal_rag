@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Kiểm tra QueryFactGrounder.claim_alignment (Bước 4) trên benchmark v2.
+"""Kiểm tra cách Bước 4 (query_grounded) xác định sự kiện mà nhận định nói tới, trên benchmark v2.
 
-Với mỗi nhận định STATE_TRUE: (a) nhận định phải khớp sự kiện được nêu trong gold_spec;
-(b) nhận định không được khớp các sự kiện "anh em" có kết luận khác (khung khác của cùng điều,
+Dùng QueryFactGrounder.claim_parts + part_referents như Bước 4. Với mỗi nhận định STATE_TRUE:
+(a) tập sự kiện của nhận định phải chứa sự kiện được nêu trong gold_spec;
+(b) không được chứa các sự kiện "anh em" có kết luận khác (khung khác của cùng điều,
 loại tội khác, "không áp dụng thời hiệu", bản "có thể" của cùng hệ quả).
 Chạy: .venv-v2/bin/python tools/experiments_v2/check_claim_alignment.py [--split dev]
 """
@@ -22,6 +23,7 @@ sys.path.insert(0, str(ROOT))
 import networkx as nx  # noqa: E402
 
 from causal_core.legal_scm import LegalSCM  # noqa: E402
+from causal_core.schema import EventState  # noqa: E402
 
 CLASSES = ["toi_pham_it_nghiem_trong", "toi_pham_nghiem_trong", "toi_pham_rat_nghiem_trong",
            "toi_pham_dac_biet_nghiem_trong"]
@@ -65,13 +67,20 @@ def main() -> int:
         claim = q["evaluation"]["gold_spec"]["claim"]
         if claim["type"] != "STATE_TRUE":  # câu mở, quan hệ trực tiếp và nhận định ghép (ALL_TRUE) được bỏ qua
             continue
-        text = grounder.split_query(q["question"])["claim_text"]
-        ok = grounder.claim_alignment(text, claim["event"])["aligned"]
+        grounding = grounder.ground(q["question"])
+        text = grounding["claim_text"]
+        # Như Bước 4 (query_grounded): vế "theo khoản k" và "khung hình phạt" cần điều luật của hành vi.
+        world = scm.infer({e: EventState.TRUE if s == "TRUE" else EventState.FALSE
+                           for e, s in grounding["context"].items()})
+        crime_articles = sorted({int(m.group(1)) for e, s in world.states.items() if s is EventState.TRUE
+                                 for m in [step4._CONDUCT_EVENT.match(e)] if m})
+        refs = {r for part in grounder.claim_parts(text) for r in grounder.part_referents(part, crime_articles)[0]}
+        ok = claim["event"] in refs
         own[ok] += 1
         if not ok:
             misses.append((q["id"], claim["event"], text[:90]))
         for other in siblings(scm, claim["event"]):
-            hit = grounder.claim_alignment(text, other)["aligned"]
+            hit = other in refs
             wrong[hit] += 1
             if hit:
                 false_hits.append((q["id"], claim["event"], other))

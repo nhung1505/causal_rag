@@ -12,6 +12,13 @@ Step 4 phân tích raw query trước khi xác minh path và chọn route bảo 
 Mặc định chỉ Step-3 path id 0 được chạy structural verification; các path phụ
 chỉ được topology-validate. Node-deletion reachability vẫn có thể dùng dưới
 mode ``path_ablation`` và được lưu như diagnostic khi intervention được bật.
+
+Ngữ cảnh thực tế của LegalSCM (``factual_context_mode``):
+- ``seed_only`` (mặc định, giữ nguyên hành vi v1): chỉ seed của path là TRUE.
+- ``query_grounded`` (cho quy tắc nhiều điều kiện của bộ quy tắc v2): các dữ
+  kiện được nêu trong phần tình huống của câu hỏi được ánh xạ vào sự kiện của
+  LegalSCM. Path chỉ được xác nhận khi mọi mệnh đề dữ kiện đều ánh xạ được và
+  outcome của path khớp với nhận định trong câu hỏi.
 """
 
 from __future__ import annotations
@@ -20,7 +27,8 @@ import argparse
 import json
 import math
 import re
-from dataclasses import asdict, dataclass, field
+import unicodedata
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
@@ -50,7 +58,43 @@ PATH_ABLATION_MODE = "path_ablation"
 DEFAULT_COUNTERFACTUAL_MODE = STRUCTURAL_SCM_MODE
 
 # Giữ `query-aware` để Step 5.5 và runner nhận diện compatibility.
+# Giữ nguyên giá trị v1 để kết quả seed_only giống hệt các lần chạy đã lưu.
 STEP4_VERSION = "4.3-selective-query-aware-legal-scm"
+
+# Ngữ cảnh thực tế cho LegalSCM. seed_only là hành vi của v1.
+FACTUAL_CONTEXT_SEED_ONLY = "seed_only"
+FACTUAL_CONTEXT_QUERY_GROUNDED = "query_grounded"
+FACTUAL_CONTEXT_MODES = (
+    FACTUAL_CONTEXT_SEED_ONLY,
+    FACTUAL_CONTEXT_QUERY_GROUNDED,
+)
+DEFAULT_FACTUAL_CONTEXT_MODE = FACTUAL_CONTEXT_SEED_ONLY
+IMPLEMENTED_FACTUAL_CONTEXT_MODES = (FACTUAL_CONTEXT_SEED_ONLY, FACTUAL_CONTEXT_QUERY_GROUNDED)
+
+# Chế độ query_grounded: nhận định được đánh giá trong các thế giới dựng từ dữ kiện của câu hỏi.
+QUERY_GROUNDING_VERSION = "1.0-claim-in-grounded-worlds"
+QUERY_GROUNDED_ROUTE = "legal_scm_query_grounded"
+GROUNDED_DIRECT_RULE_ROUTE = "grounded_direct_rule"
+# Số dữ kiện "chưa xác định" tối đa được duyệt mọi cách gán (2^n thế giới).
+QUERY_GROUNDED_MAX_UNKNOWN = 4
+QUERY_GROUNDED_DECISION_SCORE = 0.85
+QUERY_GROUNDED_UNCERTAIN_SCORE = 0.75
+
+
+def require_implemented_factual_context(mode: str) -> None:
+    if mode not in FACTUAL_CONTEXT_MODES:
+        raise ValueError(f"factual_context_mode không hợp lệ: {mode!r}")
+    if mode not in IMPLEMENTED_FACTUAL_CONTEXT_MODES:
+        raise NotImplementedError(
+            f"factual_context_mode={mode} chưa hoàn thiện ở Bước 4; "
+            "hiện chỉ dùng được seed_only."
+        )
+
+# Tỉ lệ tối thiểu số token của tên sự kiện xuất hiện trong mệnh đề.
+GROUNDING_MIN_NAME_COVERAGE = 0.80
+# Khi tìm sự kiện mà nhận định nói tới: các tên giải thích được số token của
+# nhận định kém tên tốt nhất không quá ngưỡng này vẫn được xét (chỉnh trên dev).
+CLAIM_REFERENT_CLAUSE_TOLERANCE = 0.25
 
 # Cache model theo file + mtime để batch không parse 2.884 rules mỗi câu.
 _LEGAL_SCM_CACHE: dict[tuple[str, int], LegalSCM] = {}
@@ -1879,6 +1923,679 @@ class CounterfactualPathVerifier:
 
 
 # ============================================================
+# QUERY FACT GROUNDING (quy tắc nhiều điều kiện của v2)
+# ============================================================
+
+# Từ chức năng bị bỏ khi so khớp. Không bỏ "không"/"chưa" vì chúng đổi nghĩa.
+GROUNDING_STOPWORDS = frozenset({
+    "của", "và", "là", "được", "cho", "trong", "khi", "nếu", "thì", "một",
+    "các", "có", "với", "theo", "này", "đó", "những", "về", "để", "mà",
+    "hoặc", "hay", "đã", "việc", "vẫn",
+})
+# Từ đổi nghĩa của mệnh đề: tên sự kiện và mệnh đề phải cùng có hoặc cùng
+# không có (ví dụ "nhằm thực hiện tội X" khác "thực hiện hành vi của tội X").
+GROUNDING_NEGATIONS = frozenset({"không", "chưa", "nhằm"})
+# Số hiệu điểm/khoản/điều chỉ dùng để phân biệt các sự kiện giống nhau về chữ.
+_GROUNDING_REF_TOKEN = re.compile(
+    r"\b(điều|khoản|điểm)\s+(\d+[a-zđ]?|[a-zđ]|này)(?!\w)",
+    re.IGNORECASE,
+)
+_GROUNDING_FOOTNOTE = re.compile(r"\[\d+\]")
+# Số hiệu điều/khoản/điểm là con trỏ tham chiếu, không phải nội dung sự kiện.
+_GROUNDING_REFERENCE = re.compile(
+    r"\b(?:điều|khoản|điểm)\s+(?:\d+[a-zđ]?|[a-zđ])\b",
+    re.IGNORECASE,
+)
+_GROUNDING_MODAL = re.compile(r"\bcó\s+thể\b")
+# "Mục đích (là)" và "nhằm" cùng chỉ mục đích; chuẩn hóa về "nhằm" ở cả hai phía.
+_GROUNDING_PURPOSE = re.compile(r"\bmục\s+đích\s+(?:là\s+)?")
+# "tội phạm quy định tại Điều N" được thay bằng tên tội của Điều N.
+_GROUNDING_CRIME_REFERENCE = re.compile(
+    r"tội\s+phạm\s+quy\s+định\s+tại\s+điều\s+(\d+)\b(?!\s*(?:,|và|đến|của\s+bộ))",
+    re.IGNORECASE,
+)
+# Chỉ các sự kiện mà toàn bộ tên là một nhóm tuổi của người thực hiện hành vi.
+_GROUNDING_ACTOR_AGE = re.compile(
+    r"^người\s+(?:từ\s+đủ\s+\d+\s+tuổi(?:\s+đến\s+dưới\s+\d+\s+tuổi)?"
+    r"|chưa\s+đủ\s+\d+\s+tuổi|dưới\s+\d+\s+tuổi)"
+    r"(?:\s+(?:phạm\s+tội|thực\s+hiện\s+tội\s+phạm))?$"
+)
+# Tuổi được nêu trực tiếp ("mới 15 tuổi"), không phải mốc tuổi ("đủ 16 tuổi").
+_GROUNDING_STATED_AGE = re.compile(r"(?:^|\s)(\S+)\s+(\d{1,3})\s+tuổi\b")
+_GROUNDING_AGE_BOUND_WORDS = frozenset({"đủ", "dưới", "đến", "trên", "từ", "quá"})
+_GROUNDING_UNKNOWN_PREFIX = re.compile(
+    r"^(?:chưa|không)\s+(?:xác\s+định\s+được|xác\s+định|rõ)\s+(?:là\s+)?"
+)
+_GROUNDING_UNKNOWN_SUFFIX = re.compile(
+    r"\s*(?:có\s+xảy\s+ra\s+)?hay\s+(?:chưa|không)\s*$"
+)
+_GROUNDING_AGE_BANDS = (
+    (re.compile(r"từ\s+đủ\s+(\d+)\s+tuổi\s+đến\s+dưới\s+(\d+)\s+tuổi"), "range"),
+    (re.compile(r"chưa\s+đủ\s+(\d+)\s+tuổi"), "below"),
+    (re.compile(r"dưới\s+(\d+)\s+tuổi"), "below"),
+    (re.compile(r"từ\s+đủ\s+(\d+)\s+tuổi"), "from"),
+)
+_GROUNDING_SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+")
+_GROUNDING_QUOTED = re.compile(r"[“\"]([^”\"]+)[”\"]")
+_GROUNDING_FACT_PREFIX = re.compile(
+    r"^(?:tình\s+huống\s*:\s*)?(?:một\s+người\s+)?"
+    r"(?:(?:các\s+)?(?:tình\s+tiết|dữ\s+kiện)(?:\s+khác)?\s+đã\s+được\s+xác\s+định\s*:\s*)?"
+)
+_GROUNDING_UNKNOWN_CUE = re.compile(r"^(?:chưa|không)\s+(?:xác\s+định|rõ)\b")
+_GROUNDING_HYPOTHETICAL_CUE = re.compile(r"^(?:giả\s+sử|nếu|trong\s+trường\s+hợp)\b")
+_GROUNDING_REMOVAL_CUE = re.compile(
+    r"^(?:giả\s+sử|nếu|trong\s+trường\s+hợp)\s+không\s+(?:có|xảy\s+ra)\s+"
+)
+_GROUNDING_NEGATIVE_CUE = re.compile(r"^đã\s+xác\s+định\s+là\s+không\s+có\s*:?\s*")
+# Nhận định ghép hai hệ quả: "..., và ..." (dấu phẩy phân biệt với "và" trong tên sự kiện)
+_CLAIM_PART_SPLIT = re.compile(r",\s+và\s+")
+_KHOAN_CLAIM = re.compile(r"\btheo\s+khoản\s+(\d+)\s+của\s+điều\s+luật\s+quy\s+định\s+tội\s+này\b")
+_FRAME_CLAIM = re.compile(r"\bkhung\s+hình\s+phạt\b")
+_FRAME_EVENT = re.compile(r"^d(\d+)__k\d+_khung$")
+_CONDUCT_EVENT = re.compile(r"^d(\d+)__hanh_vi$")
+
+_FACT_GROUNDER_CACHE: dict[tuple[int, str], "QueryFactGrounder"] = {}
+
+
+def _truth_value(values: list[bool]) -> str:
+    if values and all(values):
+        return "true"
+    if not any(values):
+        return "false"
+    return "mixed"
+
+
+def grounding_text(value: Any) -> str:
+    """Chuẩn hóa NFC, chữ thường, bỏ chú thích và số hiệu điều/khoản/điểm."""
+
+    text = unicodedata.normalize("NFC", safe_string(value)).lower()
+    text = _GROUNDING_FOOTNOTE.sub(" ", text)
+    text = _GROUNDING_REFERENCE.sub(" ", text)
+    text = _GROUNDING_PURPOSE.sub("nhằm ", text)
+    return " ".join(text.split())
+
+
+def grounding_tokens(text: str) -> list[str]:
+    return [
+        token
+        for token in re.findall(r"[^\W_]+", text, flags=re.UNICODE)
+        if token not in GROUNDING_STOPWORDS
+        and (len(token) >= 2 or token.isdigit())
+    ]
+
+
+@dataclass(frozen=True)
+class _GroundingProfile:
+    text: str
+    tokens: frozenset[str]
+    numbers: frozenset[str]
+    markers: frozenset[str]
+    references: frozenset[tuple[str, str]]
+    bigrams: frozenset[tuple[str, str]]
+    token_count: int
+    word_count: int
+    # Cụm phải xuất hiện liền trong mệnh đề (tên tội được thay vào tên sự kiện).
+    phrases: frozenset[str] = frozenset()
+
+
+def _grounding_profile(text: str) -> _GroundingProfile:
+    references = frozenset(
+        (kind.lower(), value.lower())
+        for kind, value in _GROUNDING_REF_TOKEN.findall(
+            unicodedata.normalize("NFC", safe_string(text))
+        )
+    )
+    normalized = grounding_text(text)
+    tokens = frozenset(grounding_tokens(normalized))
+    markers = set(tokens & GROUNDING_NEGATIONS)
+    if _GROUNDING_MODAL.search(normalized):
+        markers.add("có_thể")
+    words = re.findall(r"[^\W_]+", normalized, flags=re.UNICODE)
+    plain = " ".join(words)
+    return _GroundingProfile(
+        text=plain,
+        tokens=tokens,
+        numbers=frozenset(token for token in tokens if token.isdigit()),
+        markers=frozenset(markers),
+        references=references,
+        bigrams=frozenset(zip(words, words[1:])),
+        token_count=len(tokens),
+        word_count=len(words),
+    )
+
+
+def _profile_matches(
+    name: _GroundingProfile,
+    clause: _GroundingProfile,
+    min_clause_coverage: float = 0.0,
+) -> Optional[tuple[int, float, int, int, int, int]]:
+    """Khóa xếp hạng nếu tên sự kiện khớp mệnh đề, ngược lại None.
+
+    Điều kiện: cùng các từ đổi nghĩa (phủ định, "nhằm", "có thể"), mọi con số
+    của tên có trong mệnh đề, và tên phủ ít nhất GROUNDING_MIN_NAME_COVERAGE số
+    token. Xếp hạng ưu tiên tên giải thích được nhiều token của mệnh đề nhất,
+    rồi độ phủ, rồi số hiệu điểm/khoản/điều trùng, rồi số cặp từ liền kề trùng
+    (thứ tự từ), rồi tên xuất hiện nguyên văn, rồi tên ngắn hơn.
+    """
+
+    if not name.token_count or name.markers != clause.markers:
+        return None
+    if not name.numbers <= clause.tokens:
+        return None
+    # Token là âm tiết: "khủng bố" và "công bố" chung "bố". Tên tội phải khớp nguyên cụm.
+    if any(f" {phrase} " not in f" {clause.text} " for phrase in name.phrases):
+        return None
+    shared = len(name.tokens & clause.tokens)
+    coverage = shared / name.token_count
+    if coverage < GROUNDING_MIN_NAME_COVERAGE:
+        return None
+    if clause.token_count and shared / clause.token_count < min_clause_coverage:
+        return None
+    contains = int(f" {name.text} " in f" {clause.text} ")
+    return (
+        shared,
+        coverage,
+        len(name.references & clause.references),
+        len(name.bigrams & clause.bigrams),
+        contains,
+        -name.word_count,
+    )
+
+
+class QueryFactGrounder:
+    """Ánh xạ mệnh đề của câu hỏi vào sự kiện của LegalSCM bằng tên sự kiện.
+
+    Câu hỏi được tách thành phần tình huống, nhận định và câu hỏi. Mỗi mệnh đề
+    của tình huống mang một cực tính: TRUE (dữ kiện), FALSE ("đã xác định là
+    không có"), UNKNOWN ("chưa xác định/chưa rõ") hoặc HYPOTHETICAL ("giả sử
+    không có ..."). Mỗi mệnh đề được gán sự kiện khớp tốt nhất trên toàn bộ
+    LegalSCM: tên sự kiện phải phủ ít nhất ``GROUNDING_MIN_NAME_COVERAGE`` số
+    token, chứa đủ mọi con số và trùng dấu phủ định/"có thể". Mệnh đề nêu tuổi
+    được ánh xạ vào nhóm tuổi hẹp nhất chứa tuổi đó. Không đọc nhãn hay
+    gold_spec của benchmark.
+    """
+
+    def __init__(
+        self,
+        *,
+        scm: LegalSCM,
+        event_names: dict[str, str],
+        article_titles: Optional[dict[str, str]] = None,
+    ) -> None:
+        self.scm = scm
+        self.article_titles = {
+            safe_string(key): safe_string(value)
+            for key, value in (article_titles or {}).items()
+            if safe_string(key) and safe_string(value)
+        }
+        self.profiles: dict[str, _GroundingProfile] = {}
+        self.age_bands: dict[str, tuple[int, int]] = {}
+        for event_id in sorted(scm.event_ids):
+            name, titles = self._expand_crime_references(safe_string(event_names.get(event_id)))
+            if not name:
+                continue
+            profile = _grounding_profile(name)
+            if titles:
+                profile = replace(profile, phrases=frozenset(
+                    " ".join(re.findall(r"[^\W_]+", grounding_text(title), flags=re.UNICODE))
+                    for title in titles
+                ))
+            if profile.token_count:
+                self.profiles[event_id] = profile
+            normalized = grounding_text(name)
+            if _GROUNDING_ACTOR_AGE.match(normalized):
+                band = self._age_band(normalized)
+                if band is not None:
+                    self.age_bands[event_id] = band
+
+    def _expand_crime_references(self, name: str) -> tuple[str, list[str]]:
+        """Thay "tội phạm quy định tại Điều N" bằng tên tội của Điều N; trả kèm các tên tội đã thay."""
+
+        titles: list[str] = []
+
+        def substitute(match: re.Match[str]) -> str:
+            title = self.article_titles.get(match.group(1), "")
+            if not title:
+                return match.group(0)
+            if title.lower().startswith("tội "):
+                title = title[4:]
+            titles.append(title)
+            return f"tội {title}"
+
+        return _GROUNDING_CRIME_REFERENCE.sub(substitute, name), titles
+
+    @staticmethod
+    def _age_band(name: str) -> Optional[tuple[int, int]]:
+        for pattern, kind in _GROUNDING_AGE_BANDS:
+            match = pattern.search(name)
+            if not match:
+                continue
+            first = int(match.group(1))
+            if kind == "range":
+                return first, int(match.group(2))
+            if kind == "below":
+                return 0, first
+            return first, 200
+        return None
+
+    # ------------------------------------------------------------------
+    # Tách câu hỏi
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _split_sentences(text: str) -> list[str]:
+        sentences: list[str] = []
+        buffer = ""
+        for piece in _GROUNDING_SENTENCE_BREAK.split(text):
+            piece = piece.strip()
+            if not piece:
+                continue
+            if buffer and piece[:1].isupper():
+                sentences.append(buffer)
+                buffer = piece
+            else:
+                buffer = f"{buffer} {piece}".strip()
+        if buffer:
+            sentences.append(buffer)
+        return sentences
+
+    @staticmethod
+    def split_query(query: str) -> dict[str, Any]:
+        text = unicodedata.normalize("NFC", safe_string(query))
+        claim_marker = re.search(r"Nhận\s+định\s*:", text)
+        question_marker = re.search(r"Câu\s+hỏi\s*:", text)
+        scenario_marker = re.search(r"Tình\s+huống\s*:", text)
+        cut = min(
+            (match.start() for match in (claim_marker, question_marker) if match),
+            default=len(text),
+        )
+        scenario = text[:cut]
+        if scenario_marker and scenario_marker.start() < cut:
+            scenario = text[scenario_marker.end():cut]
+        claim_text = ""
+        if claim_marker:
+            tail = text[claim_marker.end():]
+            quoted = _GROUNDING_QUOTED.search(tail)
+            claim_text = (
+                quoted.group(1)
+                if quoted
+                else re.split(r"Nhận\s+định\s+này", tail)[0]
+            ).strip()
+        question_text = (
+            text[question_marker.end():].strip() if question_marker else ""
+        )
+        return {
+            "scenario_found": bool(scenario_marker),
+            "scenario": scenario.strip(),
+            "claim_text": claim_text,
+            "question_text": question_text,
+        }
+
+    def _clauses(self, scenario: str) -> list[tuple[str, str]]:
+        """Trả về (cực tính, mệnh đề gốc, số thứ tự câu) cho từng mệnh đề."""
+
+        clauses: list[tuple[str, str, int]] = []
+        for index, sentence in enumerate(self._split_sentences(scenario)):
+            body = sentence.strip().rstrip(".!?").strip()
+            lowered = unicodedata.normalize("NFC", body).lower()
+            quoted = [item.strip() for item in _GROUNDING_QUOTED.findall(body)]
+            if _GROUNDING_UNKNOWN_CUE.search(lowered):
+                if quoted:
+                    parts = quoted
+                else:
+                    stripped = _GROUNDING_UNKNOWN_PREFIX.sub("", lowered)
+                    parts = [_GROUNDING_UNKNOWN_SUFFIX.sub("", stripped)]
+                clauses.extend(("UNKNOWN", part, index) for part in parts)
+                continue
+            if _GROUNDING_HYPOTHETICAL_CUE.search(lowered):
+                if not _GROUNDING_REMOVAL_CUE.search(lowered):
+                    clauses.append(("HYPOTHETICAL_OTHER", body, index))
+                    continue
+                if quoted:
+                    parts = quoted
+                else:
+                    stripped = _GROUNDING_REMOVAL_CUE.sub("", lowered)
+                    parts = [re.split(r",\s*còn\s+", stripped)[0]]
+                clauses.extend(("HYPOTHETICAL", part, index) for part in parts)
+                continue
+            if _GROUNDING_NEGATIVE_CUE.search(lowered):
+                stripped = _GROUNDING_NEGATIVE_CUE.sub("", lowered)
+                parts = quoted or [part for part in stripped.split(";")]
+                clauses.extend(
+                    ("FALSE", part.strip(), index)
+                    for part in parts
+                    if part.strip()
+                )
+                continue
+            stripped = _GROUNDING_FACT_PREFIX.sub("", lowered)
+            clauses.extend(
+                ("TRUE", part.strip(), index)
+                for part in stripped.split(";")
+                if part.strip()
+            )
+        return clauses
+
+    # ------------------------------------------------------------------
+    # So khớp
+    # ------------------------------------------------------------------
+
+    def best_matches(
+        self,
+        text: str,
+        *,
+        min_clause_coverage: float = 0.0,
+    ) -> tuple[list[str], float, str]:
+        """Sự kiện khớp tốt nhất với một mệnh đề: (event_ids, điểm, nguồn).
+
+        ``min_clause_coverage`` buộc tên sự kiện giải thích được một tỉ lệ
+        token của chính mệnh đề; dùng khi ghép nhiều phần thành một mệnh đề.
+        """
+
+        normalized = grounding_text(text)
+        stated_ages = [
+            int(match.group(2))
+            for match in _GROUNDING_STATED_AGE.finditer(normalized)
+            if match.group(1) not in _GROUNDING_AGE_BOUND_WORDS
+        ]
+        if len(set(stated_ages)) == 1:
+            age = stated_ages[0]
+            bands = [
+                (high - low, event_id)
+                for event_id, (low, high) in self.age_bands.items()
+                if low <= age < high
+            ]
+            if bands:
+                narrowest = min(width for width, _ in bands)
+                return (
+                    sorted(e for width, e in bands if width == narrowest),
+                    1.0,
+                    "age_band",
+                )
+            return [], 0.0, "age_band"
+
+        clause = _grounding_profile(text)
+        if not clause.token_count:
+            return [], 0.0, "no_tokens"
+        best_key: Optional[tuple[Any, ...]] = None
+        best: list[str] = []
+        for event_id, profile in self.profiles.items():
+            key = _profile_matches(profile, clause, min_clause_coverage)
+            if key is None:
+                continue
+            if best_key is None or key > best_key:
+                best_key, best = key, [event_id]
+            elif key == best_key:
+                best.append(event_id)
+        if best_key is None:
+            return [], 0.0, "no_match"
+        return sorted(best), best_key[1], "event_name_tokens"
+
+    def ground(self, query: str) -> dict[str, Any]:
+        parts = self.split_query(query)
+        clauses: list[dict[str, Any]] = []
+        context: dict[str, str] = {}
+        conflicts: set[str] = set()
+        unmatched: list[str] = []
+        unknown: list[str] = []
+        hypothetical_targets: list[str] = []
+        unmatched_hypotheticals: list[str] = []
+
+        raw_clauses = self._clauses(parts["scenario"])
+        position = 0
+        while position < len(raw_clauses):
+            polarity, raw, sentence_index = raw_clauses[position]
+            position += 1
+            if polarity == "HYPOTHETICAL_OTHER":
+                unmatched_hypotheticals.append(raw)
+                continue
+            event_ids, score, source = self.best_matches(raw)
+            # Tên sự kiện (hoặc tên tội) có thể chứa dấu ";". Khi một phần
+            # không khớp, thử ghép với các phần kế tiếp của cùng câu.
+            if not event_ids and polarity in {"TRUE", "FALSE"}:
+                merged = raw
+                for ahead in range(position, len(raw_clauses)):
+                    next_polarity, next_raw, next_sentence = raw_clauses[ahead]
+                    if next_polarity != polarity or next_sentence != sentence_index:
+                        break
+                    merged = f"{merged}; {next_raw}"
+                    # Mệnh đề ghép phải là tên của một sự kiện, không phải hai
+                    # dữ kiện bị dán vào nhau.
+                    merged_ids, merged_score, merged_source = self.best_matches(
+                        merged,
+                        min_clause_coverage=GROUNDING_MIN_NAME_COVERAGE,
+                    )
+                    if merged_ids:
+                        raw, event_ids, score = merged, merged_ids, merged_score
+                        source = f"{merged_source}+merged_clauses"
+                        position = ahead + 1
+                        break
+            clauses.append({
+                "polarity": polarity,
+                "text": raw,
+                "event_ids": event_ids,
+                "score": round(score, 4),
+                "source": source,
+            })
+            if polarity == "UNKNOWN":
+                unknown.append(raw)
+                continue
+            if polarity == "HYPOTHETICAL":
+                if event_ids:
+                    hypothetical_targets.extend(event_ids)
+                else:
+                    unmatched_hypotheticals.append(raw)
+                continue
+            if not event_ids:
+                unmatched.append(raw)
+                continue
+            for event_id in event_ids:
+                previous = context.get(event_id)
+                if previous is not None and previous != polarity:
+                    conflicts.add(event_id)
+                context[event_id] = polarity
+
+        for event_id in conflicts:
+            context.pop(event_id, None)
+        return {
+            **parts,
+            "clauses": clauses,
+            "context": context,
+            "conflicting_event_ids": sorted(conflicts),
+            "unmatched_clauses": unmatched,
+            "unknown_clauses": unknown,
+            "hypothetical_targets": unique_preserve_order(hypothetical_targets),
+            "unmatched_hypotheticals": unmatched_hypotheticals,
+        }
+
+    def claim_alignment(self, claim_text: str, outcome_event_id: str) -> dict[str, Any]:
+        """Nhận định phải nói về đúng outcome của path.
+
+        Outcome khớp khi tên của nó khớp nhận định và có độ phủ cao nhất trong
+        mọi sự kiện khớp. Chỉ đòi "khớp" là chưa đủ: "không bị truy cứu trách
+        nhiệm hình sự vì đã hết thời hiệu" cũng khớp "không áp dụng thời hiệu
+        truy cứu trách nhiệm hình sự", một sự kiện có kết luận ngược lại.
+        """
+
+        if not safe_string(claim_text):
+            return {"claim_present": False, "aligned": True, "coverage": None}
+        # Nhận định ghép ("phải chịu TNHS và bị xử lý theo khung ...") được xét
+        # cả nguyên câu lẫn từng vế.
+        texts = [claim_text] + [
+            part
+            for part in re.split(r"\s+và\s+", claim_text)
+            if part.strip() and part.strip() != claim_text.strip()
+        ]
+        checked: list[dict[str, Any]] = []
+        for text in texts:
+            referents, coverage = self._claim_referents(text, outcome_event_id)
+            checked.append({
+                "text": text,
+                "aligned": outcome_event_id in referents,
+                "outcome_coverage": round(coverage, 4),
+                "best_event_ids": referents[:10],
+            })
+        aligned = [item for item in checked if item["aligned"]]
+        chosen = aligned[0] if aligned else checked[0]
+        return {
+            "claim_present": True,
+            "aligned": bool(aligned),
+            "coverage": chosen["outcome_coverage"],
+            "matched_text": chosen["text"],
+            "best_event_ids": chosen["best_event_ids"],
+        }
+
+    def _claim_referents(
+        self,
+        text: str,
+        outcome_event_id: str,
+        candidates: Optional[Iterable[str]] = None,
+    ) -> tuple[list[str], float]:
+        """Các sự kiện mà nhận định nói tới, và độ phủ của outcome.
+
+        Bước 1 giữ các tên giải thích được gần nhiều token của nhận định nhất
+        (lệch không quá CLAIM_REFERENT_CLAUSE_TOLERANCE), để loại tên ngắn chỉ
+        khớp một cụm nhỏ (ví dụ "tù chung thân"). Bước 2 chọn các tên có độ phủ
+        cao nhất, để loại tên có thêm từ mà nhận định không nói (ví dụ "không áp
+        dụng thời hiệu" so với "không bị truy cứu trách nhiệm hình sự"). Bước 3
+        phá thế hòa bằng số token chung. ``candidates`` giới hạn tập sự kiện xét.
+        """
+
+        clause = _grounding_profile(text)
+        if not clause.token_count:
+            return [], 0.0
+        pool = (
+            self.profiles.items()
+            if candidates is None
+            else ((e, self.profiles[e]) for e in sorted(set(candidates)) if e in self.profiles)
+        )
+        # (độ phủ tên, tỉ lệ token của nhận định được giải thích, số token chung)
+        scores: dict[str, tuple[float, float, int]] = {}
+        for event_id, profile in pool:
+            key = _profile_matches(profile, clause)
+            if key is not None:
+                scores[event_id] = (key[1], key[0] / clause.token_count, key[0])
+        if not scores:
+            return [], 0.0
+        best_clause = max(value[1] for value in scores.values())
+        kept = {
+            event_id: value
+            for event_id, value in scores.items()
+            if value[1] >= best_clause - CLAIM_REFERENT_CLAUSE_TOLERANCE
+        }
+        best_name = max(value[0] for value in kept.values())
+        kept = {
+            event_id: value
+            for event_id, value in kept.items()
+            if value[0] >= best_name - 1e-9
+        }
+        # Bước 3: khi độ phủ bằng nhau, tên giải thích nhiều token hơn thắng
+        # ("tội phạm rất nghiêm trọng" thắng "tội phạm nghiêm trọng").
+        best_shared = max(value[2] for value in kept.values())
+        referents = sorted(
+            event_id for event_id, value in kept.items() if value[2] == best_shared
+        )
+        return referents, scores.get(outcome_event_id, (0.0, 0.0, 0))[0]
+
+    @staticmethod
+    def claim_parts(claim_text: str) -> list[str]:
+        """Tách nhận định ghép nhiều hệ quả ("..., và ...") thành từng vế."""
+
+        parts = [part.strip() for part in _CLAIM_PART_SPLIT.split(safe_string(claim_text)) if part.strip()]
+        return parts or ([safe_string(claim_text)] if safe_string(claim_text) else [])
+
+    def part_referents(self, part: str, crime_articles: Iterable[int]) -> tuple[list[str], str]:
+        """Các sự kiện mà một vế của nhận định nói tới.
+
+        Vế "phải chịu trách nhiệm hình sự theo khoản k của điều luật quy định tội này" nói về khung
+        khoản k của điều luật mà hành vi trong tình huống thuộc về; tên sự kiện không chứa câu này
+        nên được giải riêng. Các vế khác dùng so khớp tên sự kiện. Nhiều sự kiện trùng tên (ví dụ
+        cùng mức phạt ở nhiều điều) được giữ cả; vế đúng khi một trong số đó đúng.
+        """
+
+        lowered = unicodedata.normalize("NFC", safe_string(part)).lower()
+        crime_articles = set(crime_articles)
+        match = _KHOAN_CLAIM.search(lowered)
+        if match:
+            k = int(match.group(1))
+            refs = sorted(
+                f"d{X}__k{k}_khung" for X in crime_articles
+                if f"d{X}__k{k}_khung" in self.scm.event_ids
+            )
+            return refs, "khoan_of_scenario_crime"
+        if _FRAME_CLAIM.search(lowered):
+            # "bị xử lý theo khung hình phạt: P" nói về một khung của điều luật, không phải sự kiện
+            # chung cùng chữ (ví dụ "phạt tù chung thân hoặc tử hình" của quy tắc v1).
+            frames = [e for e in self.profiles if _FRAME_EVENT.match(e)]
+            own = [e for e in frames if int(_FRAME_EVENT.match(e).group(1)) in crime_articles]
+            for pool, source in ((own, "frame_of_scenario_crime"), (frames, "frame_event")):
+                refs, _ = self._claim_referents(part, "", candidates=pool) if pool else ([], 0.0)
+                if refs:
+                    return refs, source
+            return [], "frame_event"
+        refs, _ = self._claim_referents(part, "")
+        return refs, "event_name_tokens"
+
+    @staticmethod
+    def completeness(grounding: dict[str, Any]) -> tuple[bool, list[str]]:
+        """Grounding chỉ dùng được khi mọi mệnh đề của tình huống đều ánh xạ được."""
+
+        reasons: list[str] = []
+        if not grounding.get("scenario_found"):
+            reasons.append("Câu hỏi không có phần 'Tình huống:'.")
+        if not grounding.get("context"):
+            reasons.append("Không ánh xạ được dữ kiện nào.")
+        if grounding.get("unmatched_clauses"):
+            reasons.append(
+                f"{len(grounding['unmatched_clauses'])} mệnh đề dữ kiện không ánh xạ được."
+            )
+        unknown_unmatched = [
+            clause
+            for clause in grounding.get("clauses", [])
+            if clause.get("polarity") == "UNKNOWN" and not clause.get("event_ids")
+        ]
+        if unknown_unmatched:
+            reasons.append(
+                f"{len(unknown_unmatched)} dữ kiện chưa xác định không ánh xạ được."
+            )
+        if grounding.get("unmatched_hypotheticals"):
+            reasons.append("Giả định can thiệp không ánh xạ được.")
+        if grounding.get("conflicting_event_ids"):
+            reasons.append("Có sự kiện vừa được khẳng định vừa bị phủ định.")
+        return not reasons, reasons
+
+
+def get_fact_grounder(store: "CounterfactualResourceStore") -> Optional[QueryFactGrounder]:
+    scm = store.legal_scm
+    if scm is None:
+        return None
+    key = (id(scm), str(store.graph_path))
+    cached = _FACT_GROUNDER_CACHE.get(key)
+    if cached is not None and cached.scm is scm:
+        return cached
+    event_names: dict[str, str] = {}
+    article_titles: dict[str, str] = {}
+    for node_id, data in store.graph.nodes(data=True):
+        if safe_string(data.get("node_type")).upper() == "ARTICLE":
+            article_titles[safe_string(data.get("article_id"))] = safe_string(
+                data.get("article_title")
+            )
+            continue
+        if not is_event_node(store.graph, node_id):
+            continue
+        event_id = event_id_from_node(store.graph, node_id)
+        if event_id in scm.event_ids:
+            event_names[event_id] = event_name_from_node(store.graph, node_id)
+    grounder = QueryFactGrounder(
+        scm=scm,
+        event_names=event_names,
+        article_titles=article_titles,
+    )
+    _FACT_GROUNDER_CACHE.clear()
+    _FACT_GROUNDER_CACHE[key] = grounder
+    return grounder
+
+
+# ============================================================
 # LEGAL SCM STRUCTURAL VERIFICATION
 # ============================================================
 
@@ -1905,8 +2622,10 @@ class StructuralCounterfactualVerifier:
         max_paths: int = DEFAULT_MAX_CF_PATHS,
         max_mediators: int = DEFAULT_MAX_MEDIATORS_PER_PATH,
         run_interventions: bool = True,
+        factual_context_mode: str = DEFAULT_FACTUAL_CONTEXT_MODE,
         **_: Any,
     ) -> PathVerification:
+        require_implemented_factual_context(factual_context_mode)
         baseline = self.baseline_verifier.verify_path(
             path_id=path_id,
             original_path=original_path,
@@ -1915,6 +2634,8 @@ class StructuralCounterfactualVerifier:
             max_mediators=max_mediators,
             run_interventions=run_interventions,
         )
+        if factual_context_mode == FACTUAL_CONTEXT_QUERY_GROUNDED:
+            return self._verify_path_query_grounded(baseline)
         summary = {
             "engine": "LegalSCM",
             "mode": STRUCTURAL_SCM_MODE,
@@ -2165,6 +2886,225 @@ class StructuralCounterfactualVerifier:
         ]
         baseline.counterfactual_summary = summary
         return baseline
+
+    # ------------------------------------------------------------------
+    # query_grounded: đánh giá nhận định trong các thế giới dựng từ câu hỏi
+    # ------------------------------------------------------------------
+
+    def _verify_path_query_grounded(self, baseline: PathVerification) -> PathVerification:
+        """Đánh giá nhận định của câu hỏi bằng LegalSCM, neo vào đường của Bước 3.
+
+        1. Ánh xạ tình huống thành dữ kiện TRUE/FALSE, dữ kiện chưa xác định và giả định can thiệp.
+        2. Duyệt mọi cách gán TRUE/FALSE cho dữ kiện chưa xác định; mỗi cách gán là một thế giới.
+           Có giả định "không có X" thì đánh giá trong thế giới sau do(X = FALSE).
+        3. Nhận định đúng ở mọi thế giới -> SUPPORTED; sai ở mọi thế giới -> REJECT_DIRECT_CLAIM;
+           phụ thuộc dữ kiện chưa xác định -> UNCERTAIN. Câu hỏi mở: hệ quả của đường phải đúng.
+        4. Chỉ kết luận khi ánh xạ đủ mọi mệnh đề và nhận định được neo vào đường của Bước 3
+           (xem ``_claim_anchor``). Ngược lại đánh dấu fallback để cổng commit không chấp nhận.
+        """
+
+        scm = self.store.legal_scm
+        outcome = baseline.original_outcome_event_id
+        summary: dict[str, Any] = {
+            "engine": "LegalSCM",
+            "mode": STRUCTURAL_SCM_MODE,
+            "factual_context_mode": FACTUAL_CONTEXT_QUERY_GROUNDED,
+            "query_grounding_version": QUERY_GROUNDING_VERSION,
+            "outcome_event_id": outcome,
+            "baseline": self._baseline_summary(baseline),
+            "structural_intervention_executed": False,
+            "fallback_used": False,
+            "fallback_reason": "",
+        }
+        baseline.intervention_type = "LEGAL_SCM_QUERY_GROUNDED"
+        baseline.mediator_interventions = []
+        if scm is None:
+            return self._qg_unresolved(baseline, summary, self.store.scm_load_error or "LegalSCM chưa được khởi tạo.")
+        if baseline.status == "CONTRADICTED" or not baseline.original_event_ids:
+            return self._qg_unresolved(baseline, summary, "Đường của Bước 3 không tạo thành chuỗi CAUSES hợp lệ.")
+
+        grounder = get_fact_grounder(self.store)
+        grounding = grounder.ground(safe_string(self.store.retrieval_result.get("query")))
+        complete, reasons = grounder.completeness(grounding)
+        groups: list[tuple[str, ...]] = []
+        for clause in grounding["clauses"]:
+            if clause["polarity"] == "UNKNOWN" and clause["event_ids"]:
+                group = tuple(sorted(clause["event_ids"]))
+                if group not in groups:
+                    groups.append(group)
+        context = {e: (EventState.TRUE if s == "TRUE" else EventState.FALSE)
+                   for e, s in grounding["context"].items()}
+        interventions = {e: EventState.FALSE for e in grounding["hypothetical_targets"]}
+        stated_and_unknown = sorted({e for g in groups for e in g} & set(context))
+        if stated_and_unknown:
+            complete = False
+            reasons.append("Có dữ kiện vừa được nêu là đã xác định vừa là chưa xác định.")
+        if len(groups) > QUERY_GROUNDED_MAX_UNKNOWN:
+            complete = False
+            reasons.append(f"Quá {QUERY_GROUNDED_MAX_UNKNOWN} dữ kiện chưa xác định.")
+        summary["grounding"] = {
+            "complete": complete,
+            "reasons": reasons,
+            "clauses": grounding["clauses"],
+            "conflicting_event_ids": grounding["conflicting_event_ids"],
+        }
+        summary["factual_context"] = {e: s.value for e, s in context.items()}
+        summary["unknown_event_groups"] = [list(g) for g in groups]
+        summary["interventions"] = {e: EventState.FALSE.value for e in interventions}
+        if not complete:
+            return self._qg_unresolved(baseline, summary, "; ".join(reasons))
+
+        worlds = []
+        try:
+            for mask in range(2 ** len(groups)):
+                world_context = dict(context)
+                assignment = {}
+                for index, group in enumerate(groups):
+                    state = EventState.TRUE if mask >> index & 1 else EventState.FALSE
+                    for event_id in group:
+                        world_context[event_id] = state
+                    assignment["|".join(group)] = state.value
+                factual = scm.infer(world_context)
+                world = scm.infer(world_context, interventions=interventions) if interventions else factual
+                worlds.append((assignment, factual, world))
+        except Exception as error:  # noqa: BLE001
+            return self._qg_unresolved(baseline, summary, f"Suy luận LegalSCM lỗi: {type(error).__name__}: {error}")
+        summary["structural_intervention_executed"] = bool(interventions)
+
+        crime_articles = sorted({
+            int(m.group(1))
+            for event_id, state in worlds[0][1].states.items()
+            if state is EventState.TRUE
+            for m in [_CONDUCT_EVENT.match(event_id)] if m
+        })
+        parts = grounder.claim_parts(grounding["claim_text"])
+        part_refs = [(part, *grounder.part_referents(part, crime_articles)) for part in parts]
+        path_events = set(baseline.original_event_ids)
+        referents = sorted({r for _, refs, _ in part_refs for r in refs})
+        if parts:
+            anchor_level, anchors = self._claim_anchor(referents, path_events, worlds)
+        else:
+            anchor_level, anchors = "outcome", [outcome]
+        summary["claim"] = {
+            "present": bool(parts),
+            "text": grounding["claim_text"],
+            "question_text": grounding["question_text"],
+            "crime_articles": crime_articles,
+            "parts": [{"text": p, "referents": refs[:20], "source": src} for p, refs, src in part_refs],
+            "anchored_on_path": bool(anchors),
+            "anchor_level": anchor_level,
+            "anchor_event_ids": anchors[:20],
+        }
+
+        def holds(result: Any) -> bool:
+            if parts:
+                return all(any(result.state_of(r) is EventState.TRUE for r in refs) for _, refs, _ in part_refs)
+            return result.state_of(outcome) is EventState.TRUE
+
+        values = [holds(world) for _, _, world in worlds]
+        factual_values = [holds(factual) for _, factual, _ in worlds]
+        relevant = set(referents) | path_events | {outcome}
+        conflicts = sorted({e for _, factual, world in worlds
+                            for e in (*factual.conflicting_event_ids, *world.conflicting_event_ids)} & relevant)
+        summary["worlds"] = [{"assignment": a, "claim_holds": v, "factual_claim_holds": fv}
+                             for (a, _, _), v, fv in zip(worlds, values, factual_values)]
+        summary["world_conflicts"] = conflicts
+        summary["claim_value"] = _truth_value(values)
+        summary["factual_claim_value"] = _truth_value(factual_values)
+        summary["factual_outcome"] = worlds[0][1].state_of(outcome).value
+        summary["path_rule_coverage"] = self._path_rule_coverage(
+            event_nodes=baseline.original_event_nodes,
+            activated_rule_ids=set(worlds[0][2].activated_rule_ids),
+        )
+        # Câu hỏi mở chỉ được kết luận khi hệ quả của đường chính đúng ở mọi thế giới: đường chính
+        # có thể không phải đáp án, nên "đúng ở một số thế giới" không đủ để trả lời UNCERTAIN.
+        if all(values):
+            decision = "SUPPORTED"
+        elif not parts:
+            decision = ""
+        elif not any(values):
+            decision = "REJECT_DIRECT_CLAIM"
+        else:
+            decision = "UNCERTAIN"
+        summary["decision"] = decision
+        summary["uncertain_from_unknown_facts"] = decision == "UNCERTAIN"
+
+        if parts and any(not refs for _, refs, _ in part_refs):
+            return self._qg_unresolved(baseline, summary, "Không xác định được sự kiện mà nhận định nói tới.")
+        if conflicts:
+            return self._qg_unresolved(baseline, summary, "Thế giới suy luận có sự kiện xung đột trạng thái.")
+        if not anchors:
+            return self._qg_unresolved(baseline, summary, "Nhận định không được neo vào đường chính của Bước 3.")
+        if not decision:
+            return self._qg_unresolved(baseline, summary, "Hệ quả của đường chính không đúng trong tình huống của câu hỏi mở.")
+
+        baseline.status = "SUPPORTED"
+        baseline.consistency_score = (QUERY_GROUNDED_UNCERTAIN_SCORE if decision == "UNCERTAIN"
+                                      else QUERY_GROUNDED_DECISION_SCORE)
+        where = f"{len(worlds)} thế giới dựng từ dữ kiện của câu hỏi" + (
+            f" sau do({', '.join(sorted(interventions))} = FALSE)" if interventions else ""
+        )
+        if not parts:
+            verdict = f"Hệ quả của đường chính đúng trong cả {where}."
+        elif decision == "SUPPORTED":
+            verdict = f"Nhận định đúng trong cả {where}."
+        elif decision == "REJECT_DIRECT_CLAIM":
+            verdict = f"Nhận định sai trong cả {where}."
+        else:
+            verdict = (f"Nhận định đúng ở {sum(values)} trong {where}; "
+                       "kết luận phụ thuộc dữ kiện được nêu là chưa xác định.")
+        baseline.explanation = f"LegalSCM (query_grounded): {verdict}"
+        baseline.counterfactual_summary = summary
+        return baseline
+
+    def _qg_unresolved(self, baseline: PathVerification, summary: dict[str, Any], reason: str) -> PathVerification:
+        baseline.status = "UNRESOLVED"
+        baseline.consistency_score = UNRESOLVED_BASE_SCORE
+        return self._fallback(baseline, summary, reason)
+
+    def _claim_anchor(
+        self,
+        referents: Iterable[str],
+        path_events: set[str],
+        worlds: list[tuple[dict[str, str], Any, Any]],
+    ) -> tuple[str, list[str]]:
+        """Nhận định có được neo vào đường của Bước 3 không, và neo ở mức nào.
+
+        - ``event``: đường chứa chính sự kiện mà nhận định nói tới.
+        - ``mechanism``: đường chứa một điều kiện hoặc ngoại lệ của quy tắc tạo ra sự kiện đó.
+        - ``provision``: đường chứa một sự kiện đúng trong tình huống, do quy tắc của cùng điều
+          luật tạo ra (ví dụ đường dẫn tới khung khoản 3 khi nhận định nói về khung khoản 1, hay tới
+          thời hiệu 15 năm khi nhận định nói thời hiệu 20 năm).
+
+        Neo bảo đảm quyết định của Bước 4 dựa trên đường mà Bước 3 truy xuất được: nhận định sai
+        thì đường bằng chứng thường dẫn tới hệ quả đúng cạnh tranh, không chứa sự kiện bị bác bỏ.
+        """
+
+        scm = self.store.legal_scm
+        referents = set(referents)
+        on_path = sorted(referents & path_events)
+        if on_path:
+            return "event", on_path
+        producing = [rule for event_id in referents for rule in scm.rules_by_effect.get(event_id, ())]
+        mechanism = {literal.event_id for rule in producing for literal in (*rule.conditions, *rule.exceptions)}
+        hits = sorted(mechanism & path_events)
+        if hits:
+            return "mechanism", hits
+        claim_articles = {safe_string(rule.article_id) for rule in producing}
+        realized = {
+            event_id
+            for event_id in path_events
+            if any(result.state_of(event_id) is EventState.TRUE
+                   for _, factual, world in worlds for result in (factual, world))
+        }
+        hits = sorted(
+            event_id
+            for event_id in realized
+            if claim_articles & {safe_string(rule.article_id) for rule in scm.rules_by_effect.get(event_id, ())}
+        )
+        if hits:
+            return "provision", hits
+        return "", []
 
     def _path_rule_coverage(
         self,
@@ -2973,6 +3913,154 @@ class QueryAwareClaimVerifier:
             return best_item, best_confidence, best_source
         return None, 0.0, "no_conservative_match"
 
+    # ------------------------------------------------------------------
+    # query_grounded (v2)
+    # ------------------------------------------------------------------
+
+    def _event_name(self, event_id: str) -> str:
+        node = self.store.event_node_by_id.get(event_id) or f"EVENT::{event_id}"
+        if self.store.graph.has_node(node):
+            return event_name_from_node(self.store.graph, node)
+        return event_id
+
+    def _direct_rule_ids(self, cause_event_id: str, effect_event_id: str) -> list[str]:
+        """Các quy tắc có điều kiện duy nhất là cause (TRUE) và hệ quả là effect."""
+
+        scm = self.store.legal_scm
+        if scm is None:
+            return []
+        return sorted(
+            rule.rule_id
+            for rule in scm.rules_by_effect.get(effect_event_id, ())
+            if len(rule.conditions) == 1
+            and rule.conditions[0].event_id == cause_event_id
+            and rule.conditions[0].state is EventState.TRUE
+        )
+
+    def _decide_direct_rule(
+        self,
+        *,
+        grounded: dict[str, Any],
+        analysis: dict[str, Any],
+        base_score: float,
+    ) -> tuple[str, float, str, dict[str, Any]]:
+        """Quan hệ "A trực tiếp dẫn đến C" xét ở mức quy tắc của LegalSCM.
+
+        Ở v2 một CAUSES edge A→C có thể chỉ đến từ quy tắc nhiều điều kiện [A, B]→C; khi đó A
+        không một mình dẫn đến C. Nhận định đúng khi có quy tắc mà điều kiện duy nhất là A.
+        """
+
+        if self.store.legal_scm is None:
+            analysis.update({
+                "grounded_direct_rule_ids": [],
+                "grounded_direct_rule_exists": None,
+            })
+            return (
+                "UNCERTAIN",
+                UNRESOLVED_BASE_SCORE,
+                "LegalSCM chưa được nạp nên không kiểm tra được quy tắc trực tiếp.",
+                analysis,
+            )
+        rule_ids = self._direct_rule_ids(
+            safe_string(grounded["cause_event_id"]),
+            safe_string(grounded["effect_event_id"]),
+        )
+        analysis.update({
+            "grounded_direct_rule_ids": rule_ids,
+            "grounded_direct_rule_exists": bool(rule_ids),
+        })
+        if rule_ids:
+            return (
+                "SUPPORTED",
+                max(0.65, base_score),
+                "Có quy tắc mà điều kiện duy nhất là sự kiện nguyên nhân: "
+                + ", ".join(rule_ids) + ".",
+                analysis,
+            )
+        return (
+            "REJECT_DIRECT_CLAIM",
+            max(0.65, base_score),
+            "Không có quy tắc nào chỉ cần riêng sự kiện nguyên nhân để tạo ra hệ quả; "
+            "hệ quả chỉ được suy ra qua sự kiện trung gian hoặc cùng điều kiện khác.",
+            analysis,
+        )
+
+    def _decide_query_grounded(
+        self,
+        *,
+        primary: PathVerification,
+        summary: dict[str, Any],
+        analysis: dict[str, Any],
+        base_score: float,
+    ) -> tuple[str, float, str, dict[str, Any]]:
+        """Chuyển kết quả của ``_verify_path_query_grounded`` thành quyết định của câu hỏi."""
+
+        grounding = summary.get("grounding") or {}
+        claim = summary.get("claim") or {}
+        worlds = summary.get("worlds") or []
+        interventions = sorted(summary.get("interventions") or {})
+        conflicts = list(summary.get("world_conflicts") or [])
+        fallback = bool(summary.get("fallback_used")) or not summary
+        decision = safe_string(summary.get("decision")).upper()
+        decided = not fallback and decision in {
+            "SUPPORTED",
+            "REJECT_DIRECT_CLAIM",
+            "UNCERTAIN",
+        }
+        analysis.update({
+            "path_verification_method": (
+                QUERY_GROUNDED_ROUTE if decided else "topology_validation"
+            ),
+            "grounding_complete": bool(grounding.get("complete")),
+            "grounding_reasons": list(grounding.get("reasons") or []),
+            "claim_present": bool(claim.get("present")),
+            "claim_anchored_on_primary_path": bool(claim.get("anchored_on_path")),
+            "claim_anchor_level": safe_string(claim.get("anchor_level")),
+            "claim_anchor_event_ids": list(claim.get("anchor_event_ids") or []),
+            "world_count": len(worlds),
+            "world_conflict_count": len(conflicts),
+            "structural_conflict_count": len(conflicts),
+            "structural_conflicting_event_ids": conflicts,
+            "claim_value": safe_string(summary.get("claim_value")),
+            "factual_claim_value": safe_string(summary.get("factual_claim_value")),
+            "uncertain_from_unknown_facts": bool(
+                decided and decision == "UNCERTAIN"
+                and summary.get("uncertain_from_unknown_facts")
+            ),
+            "structural_intervention_requested": bool(interventions),
+            "structural_intervention_executed": bool(
+                summary.get("structural_intervention_executed")
+            ),
+            "structural_result_used": decided,
+            "counterfactual_signal_source": (
+                "legal_scm_world_state" if decided else ""
+            ),
+            "matched_mediator_id": "|".join(interventions),
+            "matched_mediator_name": "; ".join(
+                self._event_name(event_id) for event_id in interventions
+            ),
+            "factual_outcome": safe_string(summary.get("factual_outcome")),
+            "counterfactual_outcome": (
+                safe_string(summary.get("claim_value")) if interventions else ""
+            ),
+        })
+        if not decided:
+            reason = safe_string(summary.get("fallback_reason")) or (
+                "đường chính không có kết quả query_grounded"
+            )
+            return (
+                "UNCERTAIN",
+                max(UNRESOLVED_BASE_SCORE, 0.5 * base_score),
+                f"LegalSCM chưa kết luận được từ dữ kiện của câu hỏi: {reason}",
+                analysis,
+            )
+        return (
+            decision,
+            clamp(primary.consistency_score),
+            primary.explanation,
+            analysis,
+        )
+
     def verify(
         self,
         *,
@@ -3111,6 +4199,16 @@ class QueryAwareClaimVerifier:
                 "grounded_direct_edge_exists": direct_edge,
             })
 
+            if (
+                analysis.get("factual_context_mode")
+                == FACTUAL_CONTEXT_QUERY_GROUNDED
+            ):
+                return self._decide_direct_rule(
+                    grounded=grounded,
+                    analysis=analysis,
+                    base_score=base_score,
+                )
+
             if direct_edge:
                 return (
                     "SUPPORTED",
@@ -3124,6 +4222,17 @@ class QueryAwareClaimVerifier:
                 max(0.65, base_score),
                 "Grounded cause/effect không có CAUSES edge trực tiếp; graph chỉ hỗ trợ quan hệ gián tiếp hoặc không hỗ trợ.",
                 analysis,
+            )
+
+        if (
+            analysis.get("factual_context_mode")
+            == FACTUAL_CONTEXT_QUERY_GROUNDED
+        ):
+            return self._decide_query_grounded(
+                primary=primary,
+                summary=primary_summary,
+                analysis=analysis,
+                base_score=base_score,
             )
 
         # Thiếu factual support không phải bằng chứng phủ định. Đặc biệt với
@@ -3437,14 +4546,22 @@ class CounterfactualVerificationPipeline:
         allow_primary_path_switch: bool = False,
         primary_path_switch_margin: float = 0.05,
         structural_primary_path_only: bool = True,
+        factual_context_mode: str = DEFAULT_FACTUAL_CONTEXT_MODE,
         **_: Any,
     ) -> VerificationResult:
+        require_implemented_factual_context(factual_context_mode)
         valid_modes = {STRUCTURAL_SCM_MODE, PATH_ABLATION_MODE}
         if counterfactual_mode not in valid_modes:
             choices = ", ".join(sorted(valid_modes))
             raise ValueError(
                 f"counterfactual_mode phải thuộc {{{choices}}}, "
                 f"nhận được: {counterfactual_mode!r}."
+            )
+        query_grounded = factual_context_mode == FACTUAL_CONTEXT_QUERY_GROUNDED
+        if query_grounded and counterfactual_mode != STRUCTURAL_SCM_MODE:
+            raise ValueError(
+                "factual_context_mode=query_grounded chỉ dùng với "
+                f"counterfactual_mode={STRUCTURAL_SCM_MODE}."
             )
 
         # Route được quyết định duy nhất từ raw query runtime. Không đọc
@@ -3461,11 +4578,21 @@ class CounterfactualVerificationPipeline:
             "MEDIATOR_OMITTABLE_CLAIM",
             "COUNTERFACTUAL_UNSPECIFIED",
         }
-        run_interventions = claim_type in intervention_claim_types
+        # query_grounded đánh giá giả định "không có X" bằng do() trong các thế
+        # giới dựng từ câu hỏi, nên không chạy node-deletion search.
+        run_interventions = (
+            claim_type in intervention_claim_types and not query_grounded
+        )
 
-        if claim_type == "DIRECT_CAUSAL_CLAIM":
+        if claim_type == "DIRECT_CAUSAL_CLAIM" and query_grounded:
+            verification_route = GROUNDED_DIRECT_RULE_ROUTE
+            verification_method = GROUNDED_DIRECT_RULE_ROUTE
+        elif claim_type == "DIRECT_CAUSAL_CLAIM":
             verification_route = "grounded_direct_edge_topology"
             verification_method = "grounded_direct_edge_topology"
+        elif query_grounded:
+            verification_route = QUERY_GROUNDED_ROUTE
+            verification_method = QUERY_GROUNDED_ROUTE
         elif claim_type == "STANDARD_CAUSAL":
             verification_route = "legal_scm_factual_validation"
             verification_method = (
@@ -3495,6 +4622,10 @@ class CounterfactualVerificationPipeline:
                 structural_primary_path_only
             ),
         })
+        # Chỉ thêm khóa khi khác seed_only để output v1 không đổi.
+        if query_grounded:
+            route_analysis["factual_context_mode"] = factual_context_mode
+            route_analysis["query_grounding_version"] = QUERY_GROUNDING_VERSION
 
         original_paths = self.store.retrieval_result.get("causal_paths", [])
         path_results: list[PathVerification] = []
@@ -3525,6 +4656,7 @@ class CounterfactualVerificationPipeline:
                         max_hops=max_cf_hops,
                         max_paths=max_cf_paths,
                         run_interventions=run_interventions,
+                        factual_context_mode=factual_context_mode,
                     )
                 else:
                     baseline_interventions = bool(
@@ -3686,6 +4818,14 @@ class CounterfactualVerificationPipeline:
                 "step4_version": STEP4_VERSION,
                 "semantic_mapping_enabled": False,
                 "model_name": self.store.model_name,
+                **(
+                    {
+                        "factual_context_mode": factual_context_mode,
+                        "query_grounding_version": QUERY_GROUNDING_VERSION,
+                    }
+                    if query_grounded
+                    else {}
+                ),
             },
             statistics={
                 # Giữ cả tên trường cũ và mới để tương thích với Step 5/5.5.
@@ -3833,6 +4973,16 @@ def parse_args() -> argparse.Namespace:
         type=float,
         default=0.05,
     )
+    parser.add_argument(
+        "--factual-context-mode",
+        choices=FACTUAL_CONTEXT_MODES,
+        default=DEFAULT_FACTUAL_CONTEXT_MODE,
+        help=(
+            "seed_only (v1): ngữ cảnh thực tế chỉ gồm sự kiện đầu của path. "
+            "query_grounded (v2): dựng ngữ cảnh từ dữ kiện của câu hỏi và đánh "
+            "giá nhận định trong các thế giới đó; cần structural_scm."
+        ),
+    )
     # Tham số cũ được giữ để script gọi ngoài không bị vỡ.
     parser.add_argument("--embeddings", default=None)
     parser.add_argument("--counterfactual-map", default=None)
@@ -3867,6 +5017,7 @@ def main() -> None:
         reject_threshold=args.reject_threshold,
         allow_primary_path_switch=args.allow_primary_path_switch,
         primary_path_switch_margin=args.primary_path_switch_margin,
+        factual_context_mode=args.factual_context_mode,
         cf_top_k=args.cf_top_k,
         mapping_top_k=args.mapping_top_k,
         mapping_threshold=args.mapping_threshold,
