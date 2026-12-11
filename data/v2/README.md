@@ -132,7 +132,7 @@ Mọi thay đổi đều phải bật bằng tham số. Khi không bật, Bướ
 | `tools/experiments_v2/check_step10_v1_invariants.py` | 5/5 lần chạy v1 giữ nguyên prompt, fingerprint, phiên bản; cổng commit tính lại trùng 250/250 câu của `full_legal_scm` |
 | `tools/experiments_v2/check_step4_v1_regression.py` | Bước 4 (`seed_only`) cho output giống hệt bản git 250/250, quyết định trùng bản đã lưu 250/250 |
 | `tools/experiments_v2/check_step3_v1_regression.py` | Bước 3 mặc định cho output giống hệt bản git 250/250 (cả hai bản dùng cùng bộ nhớ giả) |
-| `tools/experiments_v2/measure_fact_grounding.py --split dev` | Ánh xạ dữ kiện đúng hoàn toàn 89,6% (dev), 91,1% (test); nhận định ánh xạ đúng 100% cả hai phần |
+| `tools/experiments_v2/measure_fact_grounding.py --split dev` | Ánh xạ dữ kiện đúng hoàn toàn 163/163 (dev), 371/384 (test); nhận định ánh xạ đúng 100% cả hai phần |
 | `tools/experiments_v2/check_claim_alignment.py --split dev` | Nhận định khớp đúng sự kiện 127/127 (dev), 315/315 (test); 0 lần khớp nhầm sự kiện anh em |
 | `tools/experiments_v2/check_step4_v2_oracle_path.py` | Xem đoạn dưới |
 | `tools/experiments_v2/lexical_proxy_pipeline.py`, `check_step10_v2_prepare.py` | Chạy Bước 2 → 3 → 4 → cổng commit với bản giả TF-IDF băm thay cho faiss/BGE-M3: Bước 2 tạo 13.642 bản ghi (8.581 RULE, 5.061 EVENT), qua kiểm tra nhất quán với graph. Số liệu chỉ để kiểm tra mã |
@@ -142,18 +142,29 @@ Mọi thay đổi đều phải bật bằng tham số. Khi không bật, Bướ
 | | dev | test |
 |---|---:|---:|
 | Số câu | 163 | 384 |
-| Bước 4 được commit (đường oracle) | 141 | 344 |
-| Trong đó đúng nhãn | 141 | 344 |
-| Đường sai: commit / đúng nhãn | 3 / 3 | 15 / 15 |
+| Bước 4 được commit (đường oracle) | 158 | 365 |
+| Trong đó đúng nhãn | 158 | 365 |
+| Đường sai: commit / đúng nhãn | 6 / 6 | 17 / 17 |
 
-Theo nhãn (cả hai phần): `SUPPORTED` 242/260 câu được commit, `REJECT_DIRECT_CLAIM` 172/216, `UNCERTAIN` 71/71. 62 câu không được commit: 47 câu có mệnh đề không ánh xạ được (chủ yếu các dữ kiện mà bộ sinh diễn đạt khác tên sự kiện, như "người này cùng những người khác thực hiện hành vi và giữa họ có sự câu kết chặt chẽ" so với "Đồng phạm có sự câu kết chặt chẽ", và mục đích phạm tội của điều không có trong danh mục Điều 14), 10 câu không neo được (chủ yếu `limitation` R_dieu28), 5 câu có chuỗi chuẩn chỉ một sự kiện. Mức neo của các câu được commit: `event` 295, `mechanism` 80, `provision` 28, câu hỏi mở 71, quan hệ trực tiếp 11.
+Theo nhãn (cả hai phần): `SUPPORTED` 259/260 câu được commit, `REJECT_DIRECT_CLAIM` 193/216, `UNCERTAIN` 71/71. 24 câu không được commit:
+- 10 câu `limitation` R_dieu28 không neo được. Nhận định nói "hết thời hiệu" (Điều 27), còn đường chuẩn dẫn tới "không áp dụng thời hiệu" (Điều 28); Điều 28 là ngoại lệ ở quy tắc sâu hơn một bậc so với mức `mechanism`.
+- 9 câu còn mệnh đề không ánh xạ được: 7 câu `preparation` R_unlisted nêu mục đích thực hiện một tội không thuộc danh mục Điều 14 khoản 2, nên bộ quy tắc không có sự kiện tương ứng; 2 câu nêu "tìm kiếm, sửa soạn công cụ, phương tiện" mà không nêu mục đích phạm tội.
+- 5 câu `modality` R_missing có chuỗi chuẩn chỉ một sự kiện, nên không có đường để kiểm tra; Bước 3 thật luôn trả đường có ít nhất hai sự kiện.
+
+Mức neo của các câu được commit: `event` 331, `mechanism` 80, `provision` 28, câu hỏi mở 73, quan hệ trực tiếp 11.
+
+**Sửa ánh xạ dữ kiện (chỉnh trên dev, đo test một lần sau khi chốt).** Trước khi sửa, đường oracle commit 141/163 câu dev và 344/384 câu test. Hai thay đổi:
+- Mệnh đề của tình huống được so với cả tên sự kiện lẫn văn bản luật mà sự kiện được trích ra (thuộc tính `texts` của nút EVENT). Ví dụ "người này cùng những người khác thực hiện hành vi và giữa họ có sự câu kết chặt chẽ" khớp văn bản Điều 17 "có sự câu kết chặt chẽ giữa những người cùng thực hiện tội phạm", dù không khớp tên "Đồng phạm có sự câu kết chặt chẽ". Nhận định vẫn chỉ so với tên sự kiện.
+- Mục đích chung "để thực hiện tội phạm" ở cuối tên sự kiện (hai sự kiện của Điều 14 khoản 1) được coi là thỏa khi tình huống nêu mục đích thực hiện một tội cụ thể ("nhằm thực hiện tội X").
+
+Trên dev, ánh xạ dữ kiện đúng hoàn toàn tăng từ 146/163 lên 163/163, không thêm lần khớp nhầm nào.
 
 Đây chưa phải kết quả của hệ thống: số câu commit thật phụ thuộc đường 0 mà Bước 3 tìm được bằng BGE-M3. Với bản giả TF-IDF băm trên 163 câu dev (`lexical_proxy_pipeline.py`, `data_quality/lexical_proxy_pipeline_dev.json`):
 
 | Bước 3 | Đường 0 chạm điều luật chuẩn | Đường 0 chứa hệ quả chuẩn | Bước 4 commit | Commit đúng |
 |---|---:|---:|---:|---:|
-| `conjunction_aware` tắt | 113 | 13 | 63 | 63 |
-| `conjunction_aware` bật | 136 | 30 | 92 | 92 |
+| `conjunction_aware` tắt | 113 | 13 | 75 | 75 |
+| `conjunction_aware` bật | 136 | 30 | 103 | 103 |
 
 Ở cấu hình tắt, nhiều đường 0 đi từ một tình tiết chung (ví dụ "gây thương tích … 61% trở lên") sang khoản của một điều luật khác, vì cạnh của quy tắc [hành vi tội Y ∧ tình tiết] → khoản Y không cần câu hỏi nhắc tới hành vi tội Y. Số liệu này chỉ để so sánh tương đối; cần đo lại bằng BGE-M3.
 
@@ -161,57 +172,37 @@ Hai lỗi tìm thấy khi chạy đường oracle trên test đã được sửa
 - Tên tội trong tên sự kiện phải khớp nguyên cụm. Token là âm tiết, nên "khủng bố" và "công bố" chung "bố"; trước khi sửa, "nhằm thực hiện tội cố ý công bố thông tin sai lệch…" bị gán nhầm cho "nhằm thực hiện tội khủng bố". Sửa lỗi này chỉ đổi kết quả của 2 câu test.
 - Nhận định "bị xử lý theo khung hình phạt: P" chỉ được so với các sự kiện khung (`d{X}__k{k}_khung`), ưu tiên điều luật của hành vi trong tình huống. Trước khi sửa, "phạt tù chung thân hoặc tử hình" bị gán cho một sự kiện chung cùng chữ của quy tắc v1. Quy tắc này thu hẹp tập sự kiện của nhận định ở 55 câu dev và 139 câu test.
 
-### Lệnh trên máy chủ
+### Chạy trên máy chủ (`tools/server_v2/run_v2.sh`)
 
-Máy chủ cần cùng môi trường với lần chạy v1 (`faiss`, `sentence-transformers`, BGE-M3, Ollama `qwen3:8b`). Đồng bộ các file `2_…py`, `3_…py`, `4_…py`, `7_…py`, `9_…py`, `10_…py`, `11_…py`, thư mục `causal_core/`, `tools/experiments_v2/` và `data/v2/`.
+Máy chủ cần cùng môi trường với lần chạy v1: Python có `faiss`, `sentence-transformers`, mô hình BGE-M3 và Ollama với `qwen3:8b`.
+
+**Đưa mã và dữ liệu lên máy chủ**, một trong hai cách:
+- Nếu thư mục trên máy chủ là bản clone của `github.com/nhung1505/causal_rag`: push từ máy cục bộ, rồi `git pull` trên máy chủ.
+- Nếu không: trên máy cục bộ chạy `bash tools/server_v2/make_bundle.sh`. Lệnh này tạo `dist/causal_rag_v2_server_<commit>.tar.gz`, gồm mã của Bước 2–11, `causal_core/`, `tools/` và `data/v2/`. Tải file lên máy chủ qua JupyterHub, rồi chạy `tar -xzf causal_rag_v2_server_<commit>.tar.gz` để có thư mục mới `causal_rag_v2/`. Thư mục v1 không bị động tới.
+
+**Chạy** trong thư mục dự án trên máy chủ:
 
 ```bash
-# 1. Bước 2: bộ nhớ v2 (13.642 bản ghi). Phải thấy "Graph consistency check: OK"
-#    và "Memory, embeddings và FAISS index khớp nhau."
-python 2_build_causal_memory.py \
-  --input data/v2/blhs_rules_v2_flat.json \
-  --graph data/v2/legal_causal_knowledge_graph_v2.graphml \
-  --memory-output data/v2/causal_memory_v2.csv \
-  --index-output data/v2/causal_memory_v2.index \
-  --embeddings-output data/v2/causal_memory_v2_embeddings.npy \
-  --model BAAI/bge-m3 --batch-size 16
-
-# 2. Chọn cấu hình Bước 3 trên dev, không gọi LLM (Bước 3 + Bước 4 + cổng commit).
-#    So số câu commit và số commit đúng giữa bốn cấu hình; chọn một cấu hình rồi giữ nguyên cho test.
-for h in 2 3; do for c in on off; do
-  python tools/experiments_v2/check_step10_v2_prepare.py --resources real --limit 0 \
-    --max-hops $h --conjunction $c --output data_quality/step3_tuning_dev_h${h}_${c}.json
-done; done
-
-# 3. Bước 10 trên test. H và CONJ lấy từ bước 2 (CONJ=--conjunction-aware-retrieval hoặc để trống).
-H=2; CONJ=--conjunction-aware-retrieval
-V2=(--graph data/v2/legal_causal_knowledge_graph_v2.graphml --memory data/v2/causal_memory_v2.csv
-    --causal-index data/v2/causal_memory_v2.index --embeddings data/v2/causal_memory_v2_embeddings.npy
-    --rules data/v2/blhs_rules_v2.json)
-run10 () {  # run10 <tên lần chạy> <mode> [tham số khác]
-  local name=$1 mode=$2; shift 2
-  local dir=data/baselines/system_level_v2/test/$name
-  python 10_generate_system_baselines.py --mode $mode --model qwen3:8b \
-    --benchmark data/v2/benchmark/blhs_benchmark_v2_test.json \
-    --output $dir/predictions.json --jsonl-output $dir/predictions.jsonl \
-    --errors-output $dir/errors.json --run-log $dir/run_log.json --work-dir $dir/intermediate "$@"
-}
-run10 llm_only              llm_only
-run10 llm_only_no_abstain   llm_only --llm-decision-policy no_abstention
-run10 vanilla_rag           vanilla_rag --corpus data/v2/raw_articles_v2.json \
-  --article-index data/v2/vanilla_rag_articles_v2.index \
-  --article-index-meta data/v2/vanilla_rag_articles_v2_meta.json --rebuild-article-index
-run10 causal_path_rag       causal_path_rag "${V2[@]}" --max-hops $H $CONJ
-run10 full_legal_scm        full_legal_scm  "${V2[@]}" --max-hops $H $CONJ --scm-factual-context query_grounded
-run10 full_legal_scm_seed   full_legal_scm  "${V2[@]}" --max-hops $H $CONJ   # đối chứng: Bước 4 kiểu v1
-
-# 4. So sánh (Bước 11 gọi Bước 7 cho từng lần chạy)
-D=data/baselines/system_level_v2/test
-python 11_compare_system_baselines.py --benchmark data/v2/benchmark/blhs_benchmark_v2_test.json \
-  --output-dir evaluation_results/system_level_comparison_v2_test --reference full_legal_scm \
-  --predictions llm_only=$D/llm_only/predictions.json llm_only_no_abstain=$D/llm_only_no_abstain/predictions.json \
-    vanilla_rag=$D/vanilla_rag/predictions.json causal_path_rag=$D/causal_path_rag/predictions.json \
-    full_legal_scm=$D/full_legal_scm/predictions.json full_legal_scm_seed=$D/full_legal_scm_seed/predictions.json
+bash tools/server_v2/run_v2.sh check                 # thư viện, GPU, dữ liệu khớp data_versions/v2_sha256.txt, Ollama
+SMOKE=1 bash tools/server_v2/run_v2.sh all           # chạy thử: dựng bộ nhớ thật, rồi 3 câu cho mỗi lần chạy
+nohup bash tools/server_v2/run_v2.sh all >/dev/null 2>&1 &
+tail -f logs/run_v2_all_*.log                        # theo dõi; Ctrl+C chỉ dừng tail
+bash tools/server_v2/run_v2.sh results               # gói kết quả thành dist/v2_results_<thời điểm>.tar.gz
 ```
 
-Thời gian tham khảo: lần chạy v1 (250 câu) trên máy chủ mất 230–260 giây cho LLM-only, 560–600 giây cho Vanilla RAG và Causal Path RAG, 957 giây cho Full LegalSCM. Graph v2 lớn gấp khoảng ba lần, và Bước 10 nạp lại graph cho từng câu ở Bước 4, nên Full LegalSCM trên 384 câu có thể chậm hơn nhiều.
+Nếu `python` trên máy chủ không phải môi trường có faiss, đặt `PY=/đường/dẫn/tới/python` trước lệnh. Script chạy lần lượt các bước sau. Mỗi bước bỏ qua phần đã xong, nên khi máy chủ dừng giữa chừng chỉ cần chạy lại lệnh `nohup` ở trên.
+
+| Bước của script | Việc | Kết quả |
+|---|---|---|
+| `memory` | Bước 2 với BGE-M3: 13.642 bản ghi (8.581 RULE, 5.061 EVENT) | `data/v2/causal_memory_v2.{csv,index}`, `causal_memory_v2_embeddings.npy` |
+| `tune` | Bước 3 + Bước 4 + cổng commit trên 163 câu dev, không gọi LLM, cho 4 cấu hình (max_hops 2 hoặc 3, conjunction bật hoặc tắt). Chọn cấu hình có (commit đúng − commit sai) lớn nhất | `data_quality/step3_tuning_dev/*.json`, `choice.json` |
+| `test` | Bước 10 trên 384 câu test với cấu hình đã chọn: `llm_only`, `llm_only_no_abstain`, `vanilla_rag`, `causal_path_rag`, `full_legal_scm` (query_grounded), `full_legal_scm_seed` (đối chứng: Bước 4 kiểu v1) | `data/baselines/system_level_v2/test/<lần chạy>/` |
+| `compare` | Bước 11, tham chiếu `full_legal_scm`. Như ở v1, chênh lệch chính sách quyết định của `llm_only_no_abstain` được ghi vào báo cáo | `evaluation_results/system_level_comparison_benchmark_v2_test/` |
+| `results` | Gói kết quả, bỏ thư mục intermediate, file `.jsonl` và bộ nhớ Bước 2 | `dist/v2_results_<thời điểm>.tar.gz` |
+
+Thời gian ước lượng, chưa đo trên máy chủ:
+- Bước 2: vài phút nếu có GPU, có thể hơn một giờ nếu chỉ có CPU.
+- `tune`: khoảng một giờ. Bước 10 nạp lại graph v2 (51 MB) cho từng câu ở Bước 4; lần chạy thử cục bộ mất khoảng 10 giây mỗi câu.
+- `test`: vài giờ. Lần chạy v1 (250 câu) mất 230–260 giây cho LLM-only, 560–600 giây cho Vanilla RAG và Causal Path RAG, 957 giây cho Full LegalSCM.
+
+Script đã được chạy thử toàn bộ trên máy cục bộ với `SMOKE=1`, bộ mã hóa giả (`tools/experiments_v2/with_proxy_stubs.py`) và Ollama giả (`tools/experiments_v2/fake_ollama.py`). Cả 6 lần chạy kết thúc `COMPLETED`, Bước 11 tạo đủ báo cáo, và lần chạy lại bỏ qua mọi phần đã xong.

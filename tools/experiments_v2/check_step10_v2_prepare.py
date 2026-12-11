@@ -10,11 +10,8 @@ Hai loại tài nguyên:
       bản giả TF-IDF băm của lexical_proxy_pipeline.py. Số liệu chỉ để kiểm tra mã.
   --resources real (máy chủ): dùng bộ nhớ Bước 2 thật, ví dụ data/v2/causal_memory_v2.csv.
 
-Ví dụ trên máy chủ, so bốn cấu hình trên dev:
-  for h in 2 3; do for c in on off; do
-    python tools/experiments_v2/check_step10_v2_prepare.py --resources real --max-hops $h --conjunction $c \
-      --limit 0 --output data_quality/step3_tuning_dev_h${h}_${c}.json
-  done; done
+Trên máy chủ, bước tune của tools/server_v2/run_v2.sh gọi script này cho bốn cấu hình
+(max_hops ∈ {2, 3} × conjunction ∈ {on, off}) trên toàn bộ dev, rồi select_step3_config.py chọn một.
 """
 from __future__ import annotations
 
