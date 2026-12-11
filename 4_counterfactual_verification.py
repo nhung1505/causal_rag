@@ -72,7 +72,7 @@ DEFAULT_FACTUAL_CONTEXT_MODE = FACTUAL_CONTEXT_SEED_ONLY
 IMPLEMENTED_FACTUAL_CONTEXT_MODES = (FACTUAL_CONTEXT_SEED_ONLY, FACTUAL_CONTEXT_QUERY_GROUNDED)
 
 # Chế độ query_grounded: nhận định được đánh giá trong các thế giới dựng từ dữ kiện của câu hỏi.
-QUERY_GROUNDING_VERSION = "1.0-claim-in-grounded-worlds"
+QUERY_GROUNDING_VERSION = "1.1-grounded-worlds-source-texts"
 QUERY_GROUNDED_ROUTE = "legal_scm_query_grounded"
 GROUNDED_DIRECT_RULE_ROUTE = "grounded_direct_rule"
 # Số dữ kiện "chưa xác định" tối đa được duyệt mọi cách gán (2^n thế giới).
@@ -1975,6 +1975,10 @@ _GROUNDING_AGE_BANDS = (
     (re.compile(r"dưới\s+(\d+)\s+tuổi"), "below"),
     (re.compile(r"từ\s+đủ\s+(\d+)\s+tuổi"), "from"),
 )
+# Mục đích chung ở cuối tên sự kiện ("... để thực hiện tội phạm", Điều 14). Được coi là thỏa khi tình
+# huống nêu mục đích thực hiện một tội ("nhằm thực hiện tội X"): mục đích cụ thể kéo theo mục đích chung.
+_GROUNDING_GENERIC_PURPOSE_TAIL = re.compile(r"\s+(?:để|nhằm)\s+thực\s+hiện\s+tội\s+phạm$")
+_GROUNDING_CRIME_PURPOSE_CLAUSE = re.compile(r"^nhằm\s+thực\s+hiện\s+tội\b")
 _GROUNDING_SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+")
 _GROUNDING_QUOTED = re.compile(r"[“\"]([^”\"]+)[”\"]")
 _GROUNDING_FACT_PREFIX = re.compile(
@@ -2121,6 +2125,7 @@ class QueryFactGrounder:
         scm: LegalSCM,
         event_names: dict[str, str],
         article_titles: Optional[dict[str, str]] = None,
+        event_texts: Optional[dict[str, list[str]]] = None,
     ) -> None:
         self.scm = scm
         self.article_titles = {
@@ -2129,24 +2134,51 @@ class QueryFactGrounder:
             if safe_string(key) and safe_string(value)
         }
         self.profiles: dict[str, _GroundingProfile] = {}
+        # Văn bản luật mà sự kiện được trích ra (thuộc tính `texts` của nút EVENT). Chỉ dùng khi
+        # ánh xạ mệnh đề của tình huống; nhận định vẫn chỉ so với tên sự kiện.
+        self.alt_profiles: dict[str, tuple[_GroundingProfile, ...]] = {}
+        # Tên bỏ mục đích chung ở cuối; chỉ dùng khi tình huống nêu mục đích thực hiện một tội.
+        self.purpose_free_profiles: dict[str, _GroundingProfile] = {}
         self.age_bands: dict[str, tuple[int, int]] = {}
         for event_id in sorted(scm.event_ids):
-            name, titles = self._expand_crime_references(safe_string(event_names.get(event_id)))
+            name, profile = self._make_profile(safe_string(event_names.get(event_id)))
             if not name:
                 continue
-            profile = _grounding_profile(name)
-            if titles:
-                profile = replace(profile, phrases=frozenset(
-                    " ".join(re.findall(r"[^\W_]+", grounding_text(title), flags=re.UNICODE))
-                    for title in titles
-                ))
             if profile.token_count:
                 self.profiles[event_id] = profile
+            alternatives: list[_GroundingProfile] = []
+            for text in (event_texts or {}).get(event_id, ()):
+                _, alternative = self._make_profile(text)
+                if (
+                    alternative.token_count
+                    and alternative.text != profile.text
+                    and all(alternative.text != item.text for item in alternatives)
+                ):
+                    alternatives.append(alternative)
+            if alternatives:
+                self.alt_profiles[event_id] = tuple(alternatives)
             normalized = grounding_text(name)
+            without_purpose = _GROUNDING_GENERIC_PURPOSE_TAIL.sub("", normalized)
+            if without_purpose != normalized:
+                purpose_free = _grounding_profile(without_purpose)
+                if purpose_free.token_count:
+                    self.purpose_free_profiles[event_id] = purpose_free
             if _GROUNDING_ACTOR_AGE.match(normalized):
                 band = self._age_band(normalized)
                 if band is not None:
                     self.age_bands[event_id] = band
+
+    def _make_profile(self, text: str) -> tuple[str, _GroundingProfile]:
+        """Hồ sơ so khớp của một tên hoặc văn bản; tên tội được thay vào phải khớp nguyên cụm."""
+
+        expanded, titles = self._expand_crime_references(safe_string(text))
+        profile = _grounding_profile(expanded)
+        if titles:
+            profile = replace(profile, phrases=frozenset(
+                " ".join(re.findall(r"[^\W_]+", grounding_text(title), flags=re.UNICODE))
+                for title in titles
+            ))
+        return expanded, profile
 
     def _expand_crime_references(self, name: str) -> tuple[str, list[str]]:
         """Thay "tội phạm quy định tại Điều N" bằng tên tội của Điều N; trả kèm các tên tội đã thay."""
@@ -2284,11 +2316,14 @@ class QueryFactGrounder:
         text: str,
         *,
         min_clause_coverage: float = 0.0,
+        purpose_stated: bool = False,
     ) -> tuple[list[str], float, str]:
         """Sự kiện khớp tốt nhất với một mệnh đề: (event_ids, điểm, nguồn).
 
         ``min_clause_coverage`` buộc tên sự kiện giải thích được một tỉ lệ
         token của chính mệnh đề; dùng khi ghép nhiều phần thành một mệnh đề.
+        ``purpose_stated``: tình huống đã nêu mục đích thực hiện một tội, nên
+        mục đích chung ở cuối tên sự kiện được coi là thỏa.
         """
 
         normalized = grounding_text(text)
@@ -2318,17 +2353,32 @@ class QueryFactGrounder:
             return [], 0.0, "no_tokens"
         best_key: Optional[tuple[Any, ...]] = None
         best: list[str] = []
+        best_via_text = False
         for event_id, profile in self.profiles.items():
             key = _profile_matches(profile, clause, min_clause_coverage)
+            via_text = False
+            # Sự kiện khớp nếu tên hoặc một văn bản luật của nó khớp; xếp hạng theo cách khớp tốt nhất.
+            alternatives = list(self.alt_profiles.get(event_id, ()))
+            if purpose_stated and event_id in self.purpose_free_profiles:
+                alternatives.append(self.purpose_free_profiles[event_id])
+            for alternative in alternatives:
+                alternative_key = _profile_matches(alternative, clause, min_clause_coverage)
+                if alternative_key is not None and (key is None or alternative_key > key):
+                    key, via_text = alternative_key, True
             if key is None:
                 continue
             if best_key is None or key > best_key:
-                best_key, best = key, [event_id]
+                best_key, best, best_via_text = key, [event_id], via_text
             elif key == best_key:
                 best.append(event_id)
+                best_via_text = best_via_text and via_text
         if best_key is None:
             return [], 0.0, "no_match"
-        return sorted(best), best_key[1], "event_name_tokens"
+        return (
+            sorted(best),
+            best_key[1],
+            "event_alternative_text_tokens" if best_via_text else "event_name_tokens",
+        )
 
     def ground(self, query: str) -> dict[str, Any]:
         parts = self.split_query(query)
@@ -2341,6 +2391,11 @@ class QueryFactGrounder:
         unmatched_hypotheticals: list[str] = []
 
         raw_clauses = self._clauses(parts["scenario"])
+        purpose_stated = any(
+            polarity == "TRUE"
+            and _GROUNDING_CRIME_PURPOSE_CLAUSE.search(grounding_text(raw))
+            for polarity, raw, _ in raw_clauses
+        )
         position = 0
         while position < len(raw_clauses):
             polarity, raw, sentence_index = raw_clauses[position]
@@ -2348,7 +2403,7 @@ class QueryFactGrounder:
             if polarity == "HYPOTHETICAL_OTHER":
                 unmatched_hypotheticals.append(raw)
                 continue
-            event_ids, score, source = self.best_matches(raw)
+            event_ids, score, source = self.best_matches(raw, purpose_stated=purpose_stated)
             # Tên sự kiện (hoặc tên tội) có thể chứa dấu ";". Khi một phần
             # không khớp, thử ghép với các phần kế tiếp của cùng câu.
             if not event_ids and polarity in {"TRUE", "FALSE"}:
@@ -2363,6 +2418,7 @@ class QueryFactGrounder:
                     merged_ids, merged_score, merged_source = self.best_matches(
                         merged,
                         min_clause_coverage=GROUNDING_MIN_NAME_COVERAGE,
+                        purpose_stated=purpose_stated,
                     )
                     if merged_ids:
                         raw, event_ids, score = merged, merged_ids, merged_score
@@ -2400,6 +2456,7 @@ class QueryFactGrounder:
             **parts,
             "clauses": clauses,
             "context": context,
+            "crime_purpose_stated": purpose_stated,
             "conflicting_event_ids": sorted(conflicts),
             "unmatched_clauses": unmatched,
             "unknown_clauses": unknown,
@@ -2573,6 +2630,7 @@ def get_fact_grounder(store: "CounterfactualResourceStore") -> Optional[QueryFac
     if cached is not None and cached.scm is scm:
         return cached
     event_names: dict[str, str] = {}
+    event_texts: dict[str, list[str]] = {}
     article_titles: dict[str, str] = {}
     for node_id, data in store.graph.nodes(data=True):
         if safe_string(data.get("node_type")).upper() == "ARTICLE":
@@ -2585,10 +2643,17 @@ def get_fact_grounder(store: "CounterfactualResourceStore") -> Optional[QueryFac
         event_id = event_id_from_node(store.graph, node_id)
         if event_id in scm.event_ids:
             event_names[event_id] = event_name_from_node(store.graph, node_id)
+            # Graph v2 nối các văn bản nguồn bằng " || ".
+            event_texts[event_id] = [
+                part.strip()
+                for part in safe_string(data.get("texts")).split("||")
+                if part.strip()
+            ]
     grounder = QueryFactGrounder(
         scm=scm,
         event_names=event_names,
         article_titles=article_titles,
+        event_texts=event_texts,
     )
     _FACT_GROUNDER_CACHE.clear()
     _FACT_GROUNDER_CACHE[key] = grounder
