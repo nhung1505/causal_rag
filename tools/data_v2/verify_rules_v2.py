@@ -190,6 +190,34 @@ def main():
     hdr = [r["rule_id"] for r in v2 if re.search(r"như sau\s*:?$", r["effect_text"].strip().lower())]
     check("8. Không còn hệ quả chỉ là câu dẫn 'như sau:'", not hdr, str(hdr[:5]))
 
+    # 10. Điều 317 tách khỏi Điều 316 (tiêu đề dùng ký tự Ð trong dữ liệu thô)
+    food_316 = [r["rule_id"] for r in v2 if r["article_id"] == 316
+                and "thực phẩm" in (" ".join(r["condition_texts"]) + r["effect_text"])]
+    frames_317 = sorted(r["rule_id"] for r in v2 if re.match(r"v2_d317_k\d+_khung$", r["rule_id"]))
+    check("10. Điều 317 được tách khỏi Điều 316: Điều 316 không còn quy tắc về an toàn thực phẩm, Điều 317 có khung riêng",
+          not food_316 and len(frames_317) >= 3, f"quy tắc thực phẩm còn ở Điều 316: {len(food_316)}; khung Điều 317: {frames_317}")
+
+    # 11. Điều 39, 40: tù chung thân / tử hình không áp dụng cho người dưới 18 tuổi
+    r123 = sorted([r for r in v2 if r["effect"]["event_id"] == "d123__k1_tinh_tiet"], key=lambda r: len(r["conditions"]))[0]
+    c123 = {l["event_id"]: T for l in r123["conditions"]}
+    minor = {**c123, "nguoi_tu_du_14_den_duoi_16_tuoi": T}
+    a = (st(s2, c123, "d123__k1_tu_chung_than__co_the"), st(s2, c123, "d123__k1_tu_hinh__co_the"),
+         st(s2, minor, "d123__k1_khung"), st(s2, minor, "d123__k1_tu_chung_than__co_the"),
+         st(s2, minor, "d123__k1_tu_hinh__co_the"))
+    check("11. Điều 39, 40: người lớn phạm tội tại khoản 1 Điều 123 có thể bị tù chung thân, tử hình; người 15 tuổi vẫn "
+          "chịu TNHS theo khoản 1 nhưng không",
+          a == ("TRUE", "TRUE", "TRUE", "FALSE", "FALSE"), str(a))
+
+    # 12. Điều 109, 111, 112: khoản xác định theo vai trò, không phải theo hành vi
+    a = (st(s2, {"d112__hanh_vi": T}, "d112__pham_toi"), st(s2, {"d112__hanh_vi": T}, "d112__k1_khung"),
+         st(s2, {"d112__hanh_vi": T}, "d112__k2_khung"),
+         st(s2, {"d112__hanh_vi": T, "vai_tro_nguoi_to_chuc": T}, "d112__k1_khung"),
+         st(s2, {"d112__hanh_vi": T, "nguoi_dong_pham_khac": T}, "d112__k2_khung"),
+         st(s2, {"d112__hanh_vi": T, "da_qua_20_nam_ke_tu_ngay_thuc_hien_toi_pham": T}, "khong_bi_truy_cuu_trach_nhiem_hinh_su"))
+    check("12. Điều 112: chỉ biết hành vi thì đã phạm tội nhưng chưa xác định khoản; người tổ chức -> khoản 1; "
+          "đồng phạm khác -> khoản 2; vẫn không áp dụng thời hiệu (Điều 28)",
+          a == ("TRUE", "FALSE", "FALSE", "TRUE", "TRUE", "FALSE"), str(a))
+
     n_fail = sum(1 for *_, ok, _ in [(r[0], r[1], r[2]) for r in results] if not ok)
     print(f"\n{len(results) - n_fail}/{len(results)} kiểm tra đạt")
     (ROOT / "data" / "v2" / "verify_report.json").write_text(json.dumps(

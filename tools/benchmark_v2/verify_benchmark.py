@@ -28,6 +28,8 @@ T, F = EventState.TRUE, EventState.FALSE
 def holds(scm_rules_by_effect, res, spec):
     if spec["type"] in ("STATE_TRUE", "OPEN"):
         return res.state_of(spec["event"]) is T
+    if spec["type"] == "ALL_TRUE":
+        return all(res.state_of(e) is T for e in spec["events"])
     if spec["type"] == "DIRECT_RULE":
         act = set(res.activated_rule_ids)
         return any(r["rule_id"] in act and [c["event_id"] for c in r["conditions"]] == [spec["source"]]
@@ -103,7 +105,8 @@ def main():
         step7_info = {"error": f"{type(e).__name__}: {e}"}
         problems["step7_load_failed"].append(str(e)[:200])
 
-    report = {"benchmark": str(args.benchmark.relative_to(ROOT)), "questions": len(qs),
+    bench_name = str(args.benchmark.relative_to(ROOT)) if args.benchmark.is_relative_to(ROOT) else str(args.benchmark)
+    report = {"benchmark": bench_name, "questions": len(qs),
               "labels": dict(collections.Counter(q["expected_label"] for q in qs)),
               "problems": {k: v for k, v in problems.items() if v}, "step7": step7_info}
     out = args.benchmark.with_name(args.benchmark.stem + "_verify_report.json")

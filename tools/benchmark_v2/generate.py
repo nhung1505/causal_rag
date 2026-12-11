@@ -25,11 +25,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import render as R  # noqa: E402
-from kb import (AGE_14_16, AGE_UNDER_14, CLASS_EVENT, CLASS_RANK, DIEU12_K2, DIEU14_K2, KB, YEARS, F,  # noqa: E402
-                ROOT, T, stv)
+from kb import (AGE_14_16, AGE_UNDER_14, AGE_UNDER_18, CLASS_EVENT, CLASS_RANK, DIEU12_K2, DIEU14_K2, KB,  # noqa: E402
+                YEARS, F, ROOT, T, stv)
 
 OUT = ROOT / "data" / "v2" / "benchmark"
-VERSION = "3.0-v2-legalscm-gold"
+VERSION = "3.1-v2-legalscm-gold-branching"
 EXPIRED = "khong_bi_truy_cuu_trach_nhiem_hinh_su"
 NO_LIMIT = "khong_ap_dung_thoi_hieu_truy_cuu_trach_nhiem_hinh_su"
 PREP_LIABLE = "chiu_trach_nhiem_hinh_su__ve_chuan_bi_pham_toi"
@@ -46,6 +46,14 @@ QUOTA = {  # (họ câu hỏi, biến thể): số câu mục tiêu
     ("limitation", "S"): 15, ("limitation", "R_short"): 10, ("limitation", "R_dieu28"): 10,
     ("limitation", "U"): 10, ("limitation", "open"): 10,
     ("age", "S"): 12, ("age", "R_unlisted"): 10, ("age", "R_class"): 8, ("age", "R_under14"): 5, ("age", "U"): 10,
+    # Điều 39, 40: khả năng bị phạt tù chung thân / tử hình (họ riêng để không chiếm chỗ của họ "age")
+    ("penalty_option", "S_adult_life"): 8, ("penalty_option", "S_adult_death"): 4,
+    ("penalty_option", "R_17_life"): 8, ("penalty_option", "R_17_death"): 4,
+    ("penalty_option", "R_15_life"): 5, ("penalty_option", "R_15_death"): 3,
+    # họ câu hỏi nhiều nhánh: hội tụ, nhánh cạnh tranh, một tình huống hai hệ quả
+    ("convergence", "S_remove_one"): 15, ("convergence", "R_remove_both"): 10,
+    ("competing", "R_lower"): 15, ("competing", "open"): 10, ("competing", "S_switch"): 15, ("competing", "R_switch"): 10,
+    ("multi_consequence", "S"): 10, ("multi_consequence", "R_limit"): 10,
     ("preparation", "S"): 8, ("preparation", "R_unlisted"): 7, ("preparation", "S_age"): 2, ("preparation", "R_age"): 6,
     ("intervention", "org_N"): 15, ("intervention", "org_NN"): 12, ("intervention", "tpnh_N"): 10,
     ("intervention", "tpnh_NN"): 8, ("intervention", "class_N"): 10, ("intervention", "prep_N"): 5,
@@ -70,6 +78,8 @@ class Gen:
         t = spec["type"]
         if t in ("STATE_TRUE", "OPEN"):
             return res.state_of(spec["event"]) is T
+        if t == "ALL_TRUE":  # nhận định ghép nhiều hệ quả: đúng khi mọi hệ quả đều đúng
+            return all(res.state_of(e) is T for e in spec["events"])
         if t == "DIRECT_RULE":
             act = set(res.activated_rule_ids)
             return any(r["rule_id"] in act and [c["event_id"] for c in r["conditions"]] == [spec["source"]]
@@ -95,13 +105,17 @@ class Gen:
 
     # ------------------------------------------------------------- mục
     def add(self, family, variant, cluster, *, facts, unknown=(), do=None, spec, expect, claim_text=None,
-            ask_text=None, evidence, starts, answer, extra=None, age_unknown=False, notes="", cite=(), cap=None):
+            ask_text=None, evidence, starts, answer, extra=None, age_unknown=False, notes="", cite=(), cap=None,
+            evidence_world="factual"):
+        """evidence_world: với câu can thiệp, lấy bằng chứng ở thế giới thực tế ("factual", mặc định) hay ở
+        thế giới sau can thiệp ("counterfactual", dùng khi hệ quả chỉ xuất hiện sau can thiệp)."""
         if not self.can_use(family, cluster, cap):
             self.skips["cluster_cap"] += 1
             return False
         facts = sorted(set(facts))
         bad = [f for f in facts if not (R.good_name(self.kb, f) or f in R.SPECIAL or re.match(r"d\d+__hanh_vi$", f)
-                                        or f.startswith("muc_dich_thuc_hien_toi_pham_dieu_") or f in (AGE_14_16, AGE_UNDER_14)
+                                        or f.startswith("muc_dich_thuc_hien_toi_pham_dieu_")
+                                        or f in (AGE_14_16, AGE_UNDER_14, AGE_UNDER_18)
                                         or f.startswith("da_qua_"))]
         if bad:
             self.skips["bad_fact_name"] += 1
@@ -119,7 +133,7 @@ class Gen:
         # thế giới làm bằng chứng: có can thiệp -> thế giới thực tế (chưa can thiệp);
         # ngược lại thế giới có nhận định đúng (nếu có), không thì thế giới đầu tiên
         ctx, res, _ = next((w for w in worlds if w[2]), worlds[0])
-        if do:
+        if do and evidence_world == "factual":
             res = self.kb.infer(ctx)
         if evidence is not None and res.state_of(evidence) is not T:
             self.skips[f"evidence_not_true:{family}:{variant}"] += 1
@@ -142,7 +156,7 @@ class Gen:
         un_txt = [u for u in unknown if u != AGE_14_16]
         q_parts = [R.scenario(self.kb, facts, unknown=un_txt, age_unknown=age_unknown or AGE_14_16 in unknown)]
         if do:
-            q_parts.append(R.intervention(self.kb, next(iter(do))))
+            q_parts.append(R.interventions(self.kb, list(do)))
         q_parts.append(R.claim(claim_text) if claim_text else R.ask(ask_text))
         question = " ".join(q_parts)
         if question in self.seen_q:
@@ -381,7 +395,7 @@ class Gen:
                     self.add("age", "S", f"art:{X}", facts=set(facts) | {AGE_14_16}, spec={"type": "STATE_TRUE", "event": ev},
                              expect="SUPPORTED", claim_text=claim, evidence=ev, starts=d,
                              answer=f"Đúng. Người từ đủ 14 đến dưới 16 tuổi phải chịu TNHS về {R.CLASS_VI[C]} tại Điều {X} "
-                                    f"(Điều 12 khoản 2); khung áp dụng là khoản {k} Điều {X}.")
+                                    f"(Điều 12 khoản 2), theo khoản {k} Điều {X}.")
                 elif not self.quota_done("age", "R_under14"):
                     self.add("age", "R_under14", f"art:{X}", facts=set(facts) | {AGE_UNDER_14}, spec={"type": "STATE_TRUE", "event": ev},
                              expect="REJECT_DIRECT_CLAIM", claim_text=claim, evidence=no, starts=[AGE_UNDER_14],
@@ -403,6 +417,53 @@ class Gen:
                              expect="UNCERTAIN", claim_text=claim, evidence=ev, starts=d,
                              answer=f"Chưa đủ căn cứ để kết luận. Nếu người này đã đủ 16 tuổi thì áp dụng khung khoản {k} Điều {X}; "
                                     f"nếu mới 15 tuổi thì không chịu TNHS vì Điều {X} không thuộc danh mục tại Điều 12 khoản 2.")
+
+    def fam_penalty_option(self):
+        """Điều 39, 40: khung có tù chung thân / tử hình chỉ là khả năng, và bị loại trừ với người dưới 18 tuổi.
+
+        Nhánh rẽ ở tuổi: người 17 tuổi vẫn chịu TNHS theo khung (Điều 12 khoản 1) nhưng không bị tù chung thân,
+        tử hình; người 15 tuổi chỉ chịu TNHS ở tội thuộc danh mục Điều 12 khoản 2.
+        """
+        variants = ("S_adult_life", "S_adult_death", "R_17_life", "R_17_death", "R_15_life", "R_15_death")
+        for X, k in self.offense_slots(aggravated=None):
+            if all(self.quota_done("penalty_option", v) for v in variants):
+                return
+            pen = self.kb.penalty(X, k)
+            if not (pen.get("life_imprisonment") or pen.get("death_penalty")):
+                continue
+            got = self.facts_for(X, k)
+            if not got:
+                continue
+            facts, r, d = got
+            ev = self.kb.frame_event(X, k)
+            base = ev[: -len("_khung")]
+            options = [("life", base + "_tu_chung_than__co_the", R.C_LIFE, 39, "tù chung thân",
+                        "không áp dụng hình phạt tù chung thân đối với người dưới 18 tuổi phạm tội (Điều 39)"),
+                       ("death", base + "_tu_hinh__co_the", R.C_DEATH, 40, "tử hình",
+                        "không áp dụng hình phạt tử hình đối với người dưới 18 tuổi khi phạm tội (Điều 40 khoản 2)")]
+            listed_high = X in DIEU12_K2 and self.kb.crime_class(X, k) in ("RAT_NGHIEM_TRONG", "DAC_BIET_NGHIEM_TRONG")
+            choices = []
+            for kind, opt, claim, art, name, why in options:
+                if opt not in self.kb.events:
+                    continue
+                choices.append((f"S_adult_{kind}", set(facts), "SUPPORTED", opt, claim, art,
+                                f"Đúng. Hành vi thuộc khoản {k} Điều {X}; khung hình phạt của khoản này có {name} "
+                                f"(Điều {art}), và tình huống không nêu trường hợp loại trừ nào."))
+                choices.append((f"R_17_{kind}", set(facts) | {AGE_UNDER_18}, "REJECT_DIRECT_CLAIM", ev, claim, art,
+                                f"Sai. Người đủ 16 tuổi chịu TNHS về mọi tội phạm (Điều 12 khoản 1), nên người này chịu TNHS "
+                                f"theo khoản {k} Điều {X}; nhưng {why}."))
+                if listed_high:
+                    choices.append((f"R_15_{kind}", set(facts) | {AGE_14_16}, "REJECT_DIRECT_CLAIM", ev, claim, art,
+                                    f"Sai. Người từ đủ 14 đến dưới 16 tuổi chịu TNHS theo khoản {k} Điều {X} "
+                                    f"(Điều 12 khoản 2); nhưng {why}."))
+            self.rng.shuffle(choices)
+            for v, f2, expect, evidence, claim, art, answer in choices:
+                if self.quota_done("penalty_option", v):
+                    continue
+                opt = base + ("_tu_chung_than__co_the" if v.endswith("life") else "_tu_hinh__co_the")
+                if self.add("penalty_option", v, f"art:{X}", facts=f2, spec={"type": "STATE_TRUE", "event": opt},
+                            expect=expect, claim_text=claim, evidence=evidence, starts=d, cite=[art], answer=answer):
+                    break
 
     def fam_preparation(self):
         arts = [X for X in self.kb.offense_articles()
@@ -541,6 +602,162 @@ class Gen:
                              + R.lf(R.name(kb, B)) + "”."),
                      extra=self.cf_extra(facts, B, C, status))
 
+    # ============================================================ họ câu hỏi nhiều nhánh
+    def case_variants(self, X, k, exclude_defining=()):
+        """Các cách khác nhau làm khoản k Điều X được áp dụng: [(dữ kiện, quy tắc, tình tiết xác định)].
+
+        Mỗi phần tử dùng một quy tắc khoản khác nhau, có đúng một tình tiết xác định không nêu số đo.
+        """
+        out, seen = [], set()
+        for r in self.kb.case_rules(X, k):
+            if not self.kb.is_simple_case(X, r):
+                continue
+            d = self.kb.defining(X, r)
+            if len(d) != 1 or d[0] in seen or d[0] in exclude_defining or d[0] in self.kb.by_effect:
+                continue
+            if not R.good_name(self.kb, d[0]):
+                continue
+            kf = self.kb.khoan_facts(X, k, self.rng, prefer=lambda rr, rid=r["rule_id"]: rr["rule_id"] == rid)
+            if not kf or kf[1]["rule_id"] != r["rule_id"]:
+                continue
+            seen.add(d[0])
+            out.append((set(kf[0]), r, d))
+        return out
+
+    def fam_convergence(self):
+        """Hội tụ: hai tình tiết độc lập cùng làm khoản k được áp dụng; can thiệp lên một hoặc cả hai."""
+        for X, k in self.offense_slots(aggravated=True):
+            if self.quota_done("convergence", "S_remove_one") and self.quota_done("convergence", "R_remove_both"):
+                return
+            variants = self.case_variants(X, k)
+            if len(variants) < 2:
+                continue
+            (f1, _, d1), (f2, _, d2) = self.rng.sample(variants, 2)
+            facts = f1 | f2
+            if not self.kb.only_frame({f: T for f in facts}, X, k):
+                continue
+            tt = f"d{X}__k{k}_tinh_tiet"
+            ev = self.kb.frame_event(X, k)
+            k0 = min(self.kb.frames(X))
+            # can thiệp lên tình tiết (biến ngoại sinh) chứ không lên "thuộc khoản k": đó mới là hội tụ
+            if not self.quota_done("convergence", "S_remove_one") and \
+                    (self.quota_done("convergence", "R_remove_both") or self.rng.random() < 0.6):
+                gone, kept = (d1[0], d2[0]) if self.rng.random() < 0.5 else (d2[0], d1[0])
+                self.add("convergence", "S_remove_one", f"art:{X}", facts=facts, do={gone: F},
+                         spec={"type": "STATE_TRUE", "event": ev}, expect="SUPPORTED",
+                         claim_text=R.c_frame(self.kb, X, k, still=True), evidence=ev, starts=[kept],
+                         answer=f"Đúng. Hai tình tiết “{R.fact(self.kb, d1[0])}” và “{R.fact(self.kb, d2[0])}” đều độc lập làm "
+                                f"hành vi thuộc khoản {k} Điều {X}. Bỏ tình tiết “{R.fact(self.kb, gone)}” thì tình tiết còn lại "
+                                f"vẫn đủ để áp dụng khung khoản {k} ({R.ptext(self.kb, X, k)}).",
+                         extra=self.cf_extra(facts, gone, ev, "NON_NECESSARY"))
+            else:
+                do = {d1[0]: F, d2[0]: F}
+                self.add("convergence", "R_remove_both", f"art:{X}", facts=facts, do=do,
+                         spec={"type": "STATE_TRUE", "event": ev}, expect="REJECT_DIRECT_CLAIM",
+                         claim_text=R.c_frame(self.kb, X, k, still=True), evidence=ev, starts=list(d1),
+                         answer=f"Sai. Khoản {k} Điều {X} được áp dụng nhờ hai tình tiết “{R.fact(self.kb, d1[0])}” và "
+                                f"“{R.fact(self.kb, d2[0])}”. Khi không có cả hai, hành vi chỉ còn thuộc khoản {k0} "
+                                f"({R.ptext(self.kb, X, k0)}).",
+                         extra={"cf": {"claim_type": "INTERVENTION_JOINT_NECESSITY", "intervened_events": sorted(do),
+                                       "intervention_value": "FALSE", "outcome_event": ev, "factual_outcome": "TRUE",
+                                       "counterfactual_outcome": "FALSE", "expected_status": "JOINTLY_NECESSARY",
+                                       "expected_verdict": "REJECT_DIRECT_CLAIM",
+                                       "topological_ablation": {
+                                           "outcome_reachable_after_node_removal":
+                                               any(self.kb.reachable(f, ev, frozenset(do)) for f in facts),
+                                           "single_removal_reachable": {m: self.topo(facts, ev, m) for m in sorted(do)}}}})
+
+    def fam_competing(self):
+        """Nhánh cạnh tranh: tình tiết của hai khoản cùng có; khoản nặng hơn chặn khoản nhẹ (ngoại lệ)."""
+        for X in self.kb.offense_articles():
+            if all(self.quota_done("competing", v) for v in ("R_lower", "open", "S_switch", "R_switch")):
+                return
+            fr = sorted(self.kb.frames(X))
+            special = [k for k in fr[1:] if self.kb.crime_class(X, k) and R.ptext(self.kb, X, k)]
+            if len(special) < 2:
+                continue
+            lo, hi = sorted(self.rng.sample(special, 2))
+            v_lo, v_hi = self.case_variants(X, lo), self.case_variants(X, hi)
+            if not v_lo or not v_hi:
+                continue
+            (f_lo, _, d_lo), (f_hi, _, d_hi) = self.rng.choice(v_lo), self.rng.choice(v_hi)
+            facts = f_lo | f_hi
+            if not self.kb.only_frame({f: T for f in facts}, X, hi):
+                continue
+            ev_lo, ev_hi = self.kb.frame_event(X, lo), self.kb.frame_event(X, hi)
+            both = f"“{R.fact(self.kb, d_lo[0])}” (khoản {lo}) và “{R.fact(self.kb, d_hi[0])}” (khoản {hi})"
+            order = ["R_lower", "open", "S_switch", "R_switch"]
+            self.rng.shuffle(order)
+            for v in order:
+                if self.quota_done("competing", v):
+                    continue
+                if v == "R_lower":
+                    ok = self.add("competing", "R_lower", f"art:{X}", facts=facts,
+                                  spec={"type": "STATE_TRUE", "event": ev_lo}, expect="REJECT_DIRECT_CLAIM",
+                                  claim_text=R.c_frame(self.kb, X, lo), evidence=ev_hi, starts=d_hi,
+                                  answer=f"Sai. Tình huống có cả {both}. Khung khoản {hi} nặng hơn nên được áp dụng "
+                                         f"({R.ptext(self.kb, X, hi)}); khung khoản {lo} bị loại trừ.")
+                elif v == "open":
+                    ok = self.add("competing", "open", f"art:{X}", facts=facts, spec={"type": "OPEN", "event": ev_hi},
+                                  expect="SUPPORTED", ask_text=R.Q_FRAME, evidence=ev_hi, starts=d_hi,
+                                  answer=f"Người này bị xử lý theo khung khoản {hi} Điều {X} ({R.ptext(self.kb, X, hi)}). "
+                                         f"Tình huống có cả {both}; khung nặng hơn được áp dụng.")
+                elif v == "S_switch":
+                    # bỏ tình tiết khoản nặng: nhánh bị chặn trước đó (khoản nhẹ) được kích hoạt lại
+                    ok = self.add("competing", "S_switch", f"art:{X}", facts=facts, do={d_hi[0]: F},
+                                  spec={"type": "STATE_TRUE", "event": ev_lo}, expect="SUPPORTED",
+                                  claim_text=R.c_frame(self.kb, X, lo), evidence=ev_lo, starts=d_lo,
+                                  evidence_world="counterfactual",
+                                  answer=f"Đúng. Không còn tình tiết “{R.fact(self.kb, d_hi[0])}” thì khung khoản {hi} không còn "
+                                         f"được áp dụng; tình tiết “{R.fact(self.kb, d_lo[0])}” làm khung khoản {lo} "
+                                         f"({R.ptext(self.kb, X, lo)}) được áp dụng trở lại.",
+                                  extra={"cf": {"claim_type": "INTERVENTION_REACTIVATION", "intervened_event": d_hi[0],
+                                                "intervention_value": "FALSE", "outcome_event": ev_lo,
+                                                "factual_outcome": "FALSE", "counterfactual_outcome": "TRUE",
+                                                "expected_status": "REACTIVATED", "expected_verdict": "SUPPORTED",
+                                                "topological_ablation": {
+                                                    "note": "phép xóa nút không biểu diễn được ngoại lệ, nên không suy ra "
+                                                            "được việc khung nhẹ được kích hoạt lại"}}})
+                else:
+                    ok = self.add("competing", "R_switch", f"art:{X}", facts=facts, do={d_hi[0]: F},
+                                  spec={"type": "STATE_TRUE", "event": ev_hi}, expect="REJECT_DIRECT_CLAIM",
+                                  claim_text=R.c_frame(self.kb, X, hi, still=True), evidence=ev_hi, starts=d_hi,
+                                  answer=f"Sai. Khung khoản {hi} chỉ được áp dụng nhờ tình tiết “{R.fact(self.kb, d_hi[0])}”. "
+                                         f"Khi không có tình tiết này thì áp dụng khung khoản {lo} ({R.ptext(self.kb, X, lo)}).",
+                                  extra=self.cf_extra(facts, d_hi[0], ev_hi, "NECESSARY"))
+                if ok:
+                    break
+
+    def fam_multi_consequence(self):
+        """Một tình huống, hai hệ quả theo hai nhánh: khung hình phạt và thời hiệu."""
+        for X, k in self.offense_slots(aggravated=True):
+            if self.quota_done("multi_consequence", "S") and self.quota_done("multi_consequence", "R_limit"):
+                return
+            if X in NO_LIMIT_ARTS or X in (353, 354):
+                continue
+            got = self.facts_for(X, k)
+            if not got:
+                continue
+            facts, r, d = got
+            C = self.kb.crime_class(X, k)
+            n = YEARS[C]
+            ev = self.kb.frame_event(X, k)
+            th = f"thoi_hieu_truy_cuu_{n}_nam"
+            if not self.quota_done("multi_consequence", "S"):
+                self.add("multi_consequence", "S", f"art:{X}", facts=facts,
+                         spec={"type": "ALL_TRUE", "events": [ev, th]}, expect="SUPPORTED",
+                         claim_text=R.c_frame_limit(self.kb, X, k, n), evidence=th, starts=d, cite=[9, 27],
+                         answer=f"Đúng. Người này bị xử lý theo khung khoản {k} Điều {X} ({R.ptext(self.kb, X, k)}); "
+                                f"đây là {R.CLASS_VI[C]} (Điều 9) nên thời hiệu là {n:02d} năm (Điều 27).")
+            else:
+                wrong = self.rng.choice([m for m in sorted(set(YEARS.values())) if m != n])
+                self.add("multi_consequence", "R_limit", f"art:{X}", facts=facts,
+                         spec={"type": "ALL_TRUE", "events": [ev, f"thoi_hieu_truy_cuu_{wrong}_nam"]},
+                         expect="REJECT_DIRECT_CLAIM", claim_text=R.c_frame_limit(self.kb, X, k, wrong), evidence=th,
+                         starts=d, cite=[9, 27],
+                         answer=f"Sai một phần. Khung hình phạt đúng là khoản {k} Điều {X}, nhưng đây là {R.CLASS_VI[C]} "
+                                f"(Điều 9) nên thời hiệu là {n:02d} năm, không phải {wrong:02d} năm (Điều 27).")
+
     def general_chains(self):
         """Chuỗi A -> B -> C của các quy tắc một điều kiện ở phần chung (A là dữ kiện gốc)."""
         if hasattr(self, "_chains"):
@@ -665,7 +882,8 @@ class Gen:
 
     def run(self):
         t = time.time()
-        for f in (self.fam_intervention, self.fam_age, self.fam_limitation, self.fam_class, self.fam_frame,
+        for f in (self.fam_intervention, self.fam_convergence, self.fam_competing, self.fam_multi_consequence,
+                  self.fam_age, self.fam_penalty_option, self.fam_limitation, self.fam_class, self.fam_frame,
                   self.fam_preparation, self.fam_modality, self.fam_direct_and_bridge):
             n0 = len(self.items)
             f()

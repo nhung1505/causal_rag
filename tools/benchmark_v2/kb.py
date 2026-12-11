@@ -32,6 +32,7 @@ DIEU14_K2 = [108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 12
              300, 301, 302, 303, 324]
 AGE_14_16 = "nguoi_tu_du_14_den_duoi_16_tuoi"
 AGE_UNDER_14 = "nguoi_chua_du_14_tuoi"
+AGE_UNDER_18 = "nguoi_duoi_18_tuoi_pham_toi"  # tình huống ghi "mới 17 tuổi" (đủ 16, dưới 18)
 STRUCTURAL = ("__hanh_vi", "__cau_thanh", "__pham_toi")
 
 
@@ -44,7 +45,8 @@ class KB:
         self.rules = json.loads((V2 / "blhs_rules_v2.json").read_text(encoding="utf-8"))
         self.rule = {r["rule_id"]: r for r in self.rules}
         self.events = {e["event_id"]: e for e in json.loads((V2 / "events_v2.json").read_text(encoding="utf-8"))}
-        raw = json.loads((ROOT / "data" / "1_raw_data.json").read_text(encoding="utf-8"))
+        # dữ liệu thô đã sửa lỗi tách điều (Điều 317), do build_rules_v2.py ghi ra
+        raw = json.loads((V2 / "raw_articles_v2.json").read_text(encoding="utf-8"))
         self.raw = {int(a["article_id"]): {k: unicodedata.normalize("NFC", v) if isinstance(v, str) else v
                                            for k, v in a.items()} for a in raw}
         self.scm = LegalSCM.from_records(self.rules)

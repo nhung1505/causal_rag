@@ -7,6 +7,9 @@
            tại 28 điều được liệt kê; người chưa đủ 14 tuổi không chịu TNHS -> ngoại lệ của mọi khung hình phạt
            (thể nhân) theo từng điều; Điều 14 khoản 3: chuẩn bị phạm tội tại Điều 123, 168
   Điều 17  "phạm tội có tổ chức" (định nghĩa) -> tình tiết "Có tổ chức" ở các điều tội phạm
+  Điều 39  khung có tù chung thân -> có thể bị phạt tù chung thân, trừ người dưới 18 tuổi phạm tội
+  Điều 40  khung có tử hình -> có thể bị phạt tử hình, trừ nhóm không áp dụng tử hình ở khoản 2
+           (người dưới 18 tuổi khi phạm tội, phụ nữ có thai, phụ nữ nuôi con dưới 36 tháng tuổi, người đủ 75 tuổi)
 Chương được xác định từ tiêu đề chương trong văn bản (Chương XIII: Điều 108–122; XXVI: Điều 421–425).
 """
 from __future__ import annotations
@@ -36,3 +39,5 @@ TINH_LAI = "tinh_lai_thoi_hieu_truy_cuu_trach_nhiem_hinh_su"
 ALIASES = [  # (định nghĩa ở phần chung, tình tiết ở các điều tội phạm, điều nguồn)
     ("pham_toi_co_to_chuc", "co_to_chuc", 17),
 ]
+DUOI_18 = "nguoi_duoi_18_tuoi_pham_toi"  # sự kiện v1 của Điều 39
+NHOM_KHONG_TU_HINH = "thuoc_nhom_khong_ap_dung_tu_hinh"  # sự kiện v1 của Điều 40 khoản 2

@@ -50,7 +50,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--rules", type=Path, default=V2 / "blhs_rules_v2.json")
     ap.add_argument("--events", type=Path, default=V2 / "events_v2.json")
-    ap.add_argument("--raw", type=Path, default=ROOT / "data" / "1_raw_data.json")
+    ap.add_argument("--raw", type=Path, default=V2 / "raw_articles_v2.json")
     ap.add_argument("--out-dir", type=Path, default=V2)
     args = ap.parse_args()
 

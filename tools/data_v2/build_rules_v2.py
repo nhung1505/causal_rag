@@ -2,9 +2,12 @@
 """Dựng bộ quy tắc v2 (Việc 2) một cách tất định, không gọi LLM.
 
 Đầu vào : data/1_raw_data.json, data/blhs_rules_final_all_normalized.json (v1, chỉ đọc)
-Đầu ra  : data/v2/blhs_rules_v2.json   (CausalRule chuẩn: nhiều điều kiện, ngoại lệ, tình thái)
+          Trước khi dựng, raw_fixes.py sửa lỗi tách điều trong bộ nhớ (Điều 317 bị gộp vào Điều 316) và
+          gán lại các quy tắc v1 tương ứng. Hai file đầu vào không bị sửa.
+Đầu ra  : data/v2/raw_articles_v2.json (dữ liệu thô đã sửa, cùng định dạng 1_raw_data.json)
+          data/v2/blhs_rules_v2.json   (CausalRule chuẩn: nhiều điều kiện, ngoại lệ, tình thái)
           data/v2/events_v2.json        (danh mục sự kiện)
-          data/v2/build_report.json     (thống kê, truy vết v1 -> v2)
+          data/v2/build_report.json     (thống kê, truy vết v1 -> v2, nhật ký sửa đầu vào)
 
 Thay đổi chính so với v1
 ------------------------
@@ -39,6 +42,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from article_structure import Article, Khoan, locate, norm, parse_article  # noqa: E402
+from raw_fixes import fix_raw_articles, fix_v1_rules  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data" / "1_raw_data.json"
@@ -890,7 +894,88 @@ class Builder:
                     r["exceptions"].append({"event_id": no, "state": "TRUE"})
                     r["metadata"]["transform_tags"].append("AGE_EXCEPTION")
             self.stats["articles_with_age_exception"] += 1
+        # Điều 39, 40 khoản 2: khung có tù chung thân / tử hình -> khả năng bị áp dụng, trừ người dưới 18 tuổi
+        duoi18 = self.event(L.DUOI_18, "Người dưới 18 tuổi phạm tội", "LEGACY")
+        self.rule("fact_tuoi_14_16_la_duoi_18", 39, "", [a1416], duoi18, effect_modality="DEFINITIONAL",
+                  tags=["FACT_ENTAILMENT"], loc={"text": "suy luận tuổi, không phải quy tắc luật"})
+        nhom = self.event(L.NHOM_KHONG_TU_HINH, "Thuộc nhóm không áp dụng hình phạt tử hình", "LEGACY")
+        self.rule("l40_k2_duoi_18", 40, "Người dưới 18 tuổi phạm tội", [duoi18], nhom, effect_modality="DEFINITIONAL",
+                  tags=["LINK_V1", "LINK_DIEU40"], loc={"text": "Điều 40 khoản 2"})
+        for r in frames:
+            tags = r["metadata"]["transform_tags"]
+            if "PENALTY_FRAME" not in tags or "PREPARATION" in tags:
+                continue
+            frame = r["effect"]["event_id"]
+            X = r["article_id"]
+            m = re.search(r"__k(\d+)_khung$", frame)
+            if not m:
+                continue
+            k = int(m.group(1))
+            P = self.events[frame]["metadata"].get("penalty", {})
+            for flag, kind, art, exc, loc in (("life_imprisonment", "tu_chung_than", 39, duoi18, "Điều 39"),
+                                              ("death_penalty", "tu_hinh", 40, nhom, "Điều 40 khoản 1, 2")):
+                if not P.get(flag):
+                    continue
+                name = "tù chung thân" if kind == "tu_chung_than" else "tử hình"
+                ev = self.event(f"{frame[: -len('_khung')]}_{kind}__co_the",
+                                f"Có thể bị phạt {name} theo khoản {k} Điều {X}", "PENALTY_OPTION",
+                                article=X, modality="POSSIBLE_IMPOSED")
+                self.rule(f"l{art}_{frame}", art, "Người phạm tội", [frame], ev, exceptions=[exc],
+                          effect_text=f"Có thể bị phạt {name}", effect_modality="POSSIBLE_IMPOSED",
+                          rule_text=f"Khung hình phạt khoản {k} Điều {X} có hình phạt {name}; không áp dụng cho "
+                                    f"{'người dưới 18 tuổi phạm tội' if art == 39 else 'các trường hợp tại Điều 40 khoản 2'}.",
+                          tags=["LINK_V1", f"LINK_DIEU{art}"], loc={"text": loc})
+                self.stats[f"penalty_option_rules_dieu{art}"] += 1
         self.stats["link_rules"] = len(self.rules) - n0
+
+    # ------------------------------------------------- khoản phân theo vai trò
+    ROLE_EVENTS = {  # vai trò ở khoản 1 -> sự kiện (dùng chung giữa các điều, luôn đi cùng [cấu thành tội X])
+        "người tổ chức": ("vai_tro_nguoi_to_chuc", "Là người tổ chức"),
+        "người xúi giục": ("vai_tro_nguoi_xui_giuc", "Là người xúi giục"),
+        "người hoạt động đắc lực": ("vai_tro_nguoi_hoat_dong_dac_luc", "Là người hoạt động đắc lực"),
+        "gây hậu quả nghiêm trọng": ("gay_hau_qua_nghiem_trong", "Gây hậu quả nghiêm trọng"),
+    }
+
+    def fix_role_based_khoans(self) -> None:
+        """Điều có khoản 1 "Người tổ chức, ... hoặc gây hậu quả nghiêm trọng" và khoản 2 "Người đồng phạm khác".
+
+        Hành vi ở câu dẫn của điều đã cấu thành tội; khoản được xác định theo vai trò. Bộ dựng chung coi khoản 1
+        là khung cơ bản (chỉ cần hành vi), nên người chỉ được biết là "thực hiện hành vi" bị xếp vào khoản 1.
+        Sửa: [hành vi] -> [cấu thành tội] -> [phạm tội]; [cấu thành tội] ∧ [vai trò] -> [thuộc khoản 1].
+        """
+        fixed = []
+        for X, A in sorted(self.articles.items()):
+            heads = {k.number: norm(split_penalty(k.head)[0]) for k in A.khoans}
+            if not (heads.get(1, "").startswith("người tổ chức") and heads.get(2, "").startswith("người đồng phạm khác")):
+                continue
+            conduct, cau_thanh, pham_toi, tt1 = f"d{X}__hanh_vi", f"d{X}__cau_thanh", f"d{X}__pham_toi", f"d{X}__k1_tinh_tiet"
+            removed = [r for r in self.rules if r["article_id"] == X and (
+                (r["effect"]["event_id"] == tt1 and [c["event_id"] for c in r["conditions"]] == [conduct])
+                or (r["effect"]["event_id"] == cau_thanh and [c["event_id"] for c in r["conditions"]] == [tt1]))]
+            if not removed:
+                continue
+            sources = [s for r in removed for s in r["metadata"]["source_v1_rule_ids"]]
+            ids = {r["rule_id"] for r in removed}
+            self.rules = [r for r in self.rules if r["rule_id"] not in ids]
+            self.rule_ids -= ids
+            self.stats["rules"] -= len(ids)
+            self.rule(f"v2_d{X}_cau_thanh_cau_dan", X, "Người phạm tội", [conduct], cau_thanh,
+                      effect_modality="DEFINITIONAL", tags=["STRUCTURAL", "CONSTITUTES_OFFENSE", "ROLE_BASED_KHOAN"],
+                      loc={"text": f"câu dẫn Điều {X}"})
+            self.rule(f"v2_d{X}_pham_toi_cau_dan", X, "Người phạm tội", [cau_thanh], pham_toi,
+                      effect_modality="DEFINITIONAL", tags=["STRUCTURAL", "OFFENSE_ESTABLISHED", "ROLE_BASED_KHOAN"],
+                      loc={"text": f"câu dẫn Điều {X}"})
+            roles = [(phrase, eid, name) for phrase, (eid, name) in self.ROLE_EVENTS.items() if phrase in heads[1]]
+            for i, (phrase, eid, name) in enumerate(roles):
+                self.event(eid, name, "CIRCUMSTANCE", source_text=phrase)
+                self.rule(f"v2_d{X}_k1_vai_tro_{i}", X, "Người phạm tội", [cau_thanh, eid], tt1,
+                          cond_texts=[self.events[cau_thanh]["event_name"], name],
+                          effect_text=self.events[tt1]["event_name"], effect_modality="DEFINITIONAL",
+                          tags=["STRUCTURAL", "ROLE_BASED_KHOAN"], sources=sources if i == 0 else [],
+                          loc={"khoan": 1, "text": phrase})
+            fixed.append((X, [p for p, *_ in roles]))
+        self.stats["role_based_articles"] = len(fixed)
+        self.role_based_articles = fixed
 
     # ------------------------------------------------------------------ chạy
     def run(self) -> None:
@@ -906,6 +991,7 @@ class Builder:
             X = int(r["article_id"])
             tag = "OFFENSE_UNSTRUCTURED_KHOAN" if X in handled else "GENERAL_PART"
             self.legacy(r, tag)
+        self.fix_role_based_khoans()
         self.apply_manual()
         self.apply_links()
         # sự kiện được dùng nhưng chưa có trong danh mục (không xảy ra nếu đúng)
@@ -923,20 +1009,26 @@ def main() -> None:
     ap.add_argument("--out-dir", type=Path, default=OUT)
     args = ap.parse_args()
     raw = nfc(json.loads(RAW.read_text(encoding="utf-8")))
+    raw, raw_fix_log = fix_raw_articles(raw)
     v1_bytes = V1.read_bytes()
     v1 = nfc(json.loads(v1_bytes))
     v1 = v1 if isinstance(v1, list) else next(v for v in v1.values() if isinstance(v, list))
+    v1, v1_fix_log = fix_v1_rules(v1, raw, raw_fix_log)
     b = Builder(raw, v1)
     b.run()
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
+    raw_v2 = args.out_dir / "raw_articles_v2.json"
+    raw_v2.write_text(json.dumps(raw, ensure_ascii=False, indent=1), encoding="utf-8")
     (args.out_dir / "blhs_rules_v2.json").write_text(json.dumps(b.rules, ensure_ascii=False, indent=1), encoding="utf-8")
     (args.out_dir / "events_v2.json").write_text(json.dumps(list(b.events.values()), ensure_ascii=False, indent=1), encoding="utf-8")
     tags = Counter(t for r in b.rules for t in r["metadata"]["transform_tags"])
     report = {
         "version": VERSION,
         "inputs": {"raw_sha256": hashlib.sha256(RAW.read_bytes()).hexdigest(),
-                   "v1_rules_sha256": hashlib.sha256(v1_bytes).hexdigest()},
+                   "v1_rules_sha256": hashlib.sha256(v1_bytes).hexdigest(),
+                   "raw_articles_v2_sha256": hashlib.sha256(raw_v2.read_bytes()).hexdigest()},
+        "input_fixes": {"raw_articles": raw_fix_log, "v1_rules_reassigned": v1_fix_log},
         "counts": {
             "v1_rules": len(v1), "v2_rules": len(b.rules), "v2_events": len(b.events),
             **dict(b.stats),

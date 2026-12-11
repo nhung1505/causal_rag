@@ -64,7 +64,7 @@ def main() -> int:
         unknown_ids = {e for c in g["clauses"] if c["polarity"] == "UNKNOWN" for e in c["event_ids"]}
         gold_facts, gold_unknown = set(spec["facts"]), set(spec["unknown"])
         gold_do = set(spec["do"])
-        claim_event = spec["claim"]["event"]
+        claim_event = spec["claim"].get("event") or spec["claim"]["events"][0]  # ALL_TRUE: xét hệ quả đầu
         claim = grounder.claim_alignment(g["claim_text"], claim_event)
         claim["best_event_ids"] = grounder.best_matches(g["claim_text"])[0] if g["claim_text"] else []
         unknown_unmatched = [c for c in g["clauses"] if c["polarity"] == "UNKNOWN" and not c["event_ids"]]

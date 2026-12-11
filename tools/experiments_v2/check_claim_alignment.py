@@ -63,7 +63,7 @@ def main() -> int:
     own, wrong, misses, false_hits = collections.Counter(), collections.Counter(), [], []
     for q in questions:
         claim = q["evaluation"]["gold_spec"]["claim"]
-        if claim["type"] != "STATE_TRUE":
+        if claim["type"] != "STATE_TRUE":  # câu mở, quan hệ trực tiếp và nhận định ghép (ALL_TRUE) được bỏ qua
             continue
         text = grounder.split_query(q["question"])["claim_text"]
         ok = grounder.claim_alignment(text, claim["event"])["aligned"]

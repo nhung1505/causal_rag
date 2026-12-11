@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from kb import AGE_14_16, AGE_UNDER_14, CLASS_VI
+from kb import AGE_14_16, AGE_UNDER_14, AGE_UNDER_18, CLASS_VI
 
 FOOT = re.compile(r"\[\d+\]")
 BAD_NAME = re.compile(r"(điều này|khoản này|tội này|điều \d+|khoản \d+|điểm [a-zđ]\b|sau đây|như sau)", re.I)
@@ -140,6 +140,9 @@ def scenario(kb, facts, *, unknown=(), false_facts=(), age_unknown=False) -> str
         if e == AGE_UNDER_14:
             age = "Người thực hiện hành vi mới 13 tuổi."
             continue
+        if e == AGE_UNDER_18:
+            age = age or "Người thực hiện hành vi mới 17 tuổi."
+            continue
         m = re.match(r"da_qua_(\d+)_nam_", e)
         if m:
             years.append(int(m.group(1)))
@@ -194,6 +197,15 @@ def intervention(kb, m: str) -> str:
     return f"Giả sử không có {mphrase(kb, m)}, còn các dữ kiện đã nêu vẫn giữ nguyên."
 
 
+def interventions(kb, ms) -> str:
+    """Giả định can thiệp lên một hoặc nhiều sự kiện (thứ tự cố định để câu hỏi tất định)."""
+    ms = list(ms)
+    if len(ms) == 1:
+        return intervention(kb, ms[0])
+    return f"Giả sử không có {', '.join(mphrase(kb, m) for m in ms[:-1])} và {mphrase(kb, ms[-1])}, " \
+           f"còn các dữ kiện đã nêu vẫn giữ nguyên."
+
+
 def claim(text: str) -> str:
     return f"Nhận định: “{text}” Nhận định này đúng, sai hay chưa đủ căn cứ để kết luận?"
 
@@ -208,7 +220,18 @@ def c_frame(kb, X, k, still=False):
 
 
 def c_age_frame(kb, X, k):
-    return f"Người này phải chịu trách nhiệm hình sự và bị xử lý theo khung hình phạt: {ptext(kb, X, k)}."
+    # Không nêu mức hình phạt: với người dưới 18 tuổi, mức án do Luật Tư pháp người chưa thành niên 2024
+    # quy định, nằm ngoài dữ liệu. Nhận định chỉ khẳng định trách nhiệm hình sự theo khoản (Điều 12).
+    return f"Người này phải chịu trách nhiệm hình sự theo khoản {k} của điều luật quy định tội này."
+
+
+C_LIFE = "Người này có thể bị phạt tù chung thân."
+C_DEATH = "Người này có thể bị phạt tử hình."
+
+
+def c_frame_limit(kb, X, k, n):
+    return (f"Người này bị xử lý theo khung hình phạt: {ptext(kb, X, k)}, và thời hiệu truy cứu trách nhiệm hình sự "
+            f"đối với hành vi này là {n:02d} năm.")
 
 
 def c_class(cls, still=False):

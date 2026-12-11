@@ -102,9 +102,10 @@ def scenario_level(scm: LegalSCM, questions: list[dict]) -> dict:
         # Đo trong thế giới thực tế (trước do()): do() cắt bớt một nhánh nên
         # hội tụ chỉ quan sát được trước can thiệp.
         result = scm.infer(context)
-        target = (q["evaluation"].get("gold_final_event") or {}).get("event_id") or spec["claim"]["event"]
+        claim_event = spec["claim"].get("event") or spec["claim"]["events"][-1]  # ALL_TRUE: hệ quả cuối
+        target = (q["evaluation"].get("gold_final_event") or {}).get("event_id") or claim_event
         if result.state_of(target) is not T:
-            target = spec["claim"]["event"]
+            target = claim_event
         proof = proof_rules(scm, result, target) if result.state_of(target) is T else []
         proof_events = {scm.rule_by_id[r].effect.event_id for r in proof}
         converging = sorted(e for e in proof_events if len(result.supporting_rule_ids.get(e, ())) >= 2)
