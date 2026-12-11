@@ -1,0 +1,197 @@
+\section*{CHƯƠNG 2: CƠ SỞ LÝ THUYẾT}
+\addcontentsline{toc}{section}{\numberline{}CHƯƠNG 2: CƠ SỞ LÝ THUYẾT}
+\setcounter{section}{2}
+\setcounter{subsection}{0}
+\setcounter{figure}{0}
+\setcounter{table}{0}
+\usepackage{mathrsfs}
+\subsection{Học sâu và bài toán phân loại ảnh}
+
+Học sâu sử dụng nhiều lớp biến đổi liên tiếp để học biểu diễn từ dữ liệu đầu vào. Thay vì cố định hoàn toàn các đặc trưng bằng quy tắc thủ công, mô hình điều chỉnh chúng thông qua quá trình tối ưu hóa [1]. Với bài toán phân loại có giám sát, dữ liệu gồm các cặp (x,y), trong đó x là ảnh và y là nhãn tương ứng. Mô hình $f_\theta(x)$ tạo ra một véc-tơ điểm số chưa chuẩn hóa; hàm Softmax chuyển véc-tơ này thành phân phối xác suất trên các lớp.
+
+Đối với phân loại ảnh ở mức chi tiết, nhiều lớp có thể cùng chia sẻ những đặc điểm tổng quát. Vì vậy, chất lượng biểu diễn các chi tiết cục bộ có vai trò quan trọng. Học chuyển giao cho phép tận dụng các bộ lọc và cấu trúc biểu diễn đã được học trước, qua đó giảm phần kiến thức mà mô hình phải học lại chỉ từ dữ liệu đích [4].
+
+
+\subsection{Mạng nơ-ron tích chập}
+
+\subsubsection{Phép tích chập và bản đồ đặc trưng}
+
+Trong một lớp tích chập, bộ lọc được áp dụng lần lượt lên các vùng cục bộ của đầu vào để tạo ra bản đồ đặc trưng. Cơ chế kết nối cục bộ và chia sẻ trọng số giúp mạng khai thác cấu trúc không gian của ảnh, đồng thời sử dụng ít tham số hơn so với một lớp kết nối đầy đủ có quy mô tương ứng [2].
+
+Với $C_{\text{in}}$ kênh đầu vào, $C_{\text{out}}$ kênh đầu ra và bộ lọc kích thước $k_h \times k_w$, số tham số của lớp tích chập không sử dụng hệ số chệch là:
+
+\begin{equation}
+P_{\mathrm{conv}} = k_h k_w C_{\mathrm{in}} C_{\mathrm{out}}.
+\end{equation}
+% Trong một convolutional layer, mỗi kernel chỉ kết nối với một vùng cục bộ của feature map đầu vào và trượt theo hai chiều không gian để sinh ra activation map. Cơ chế local connectivity và chia sẻ trọng số giúp CNN tận dụng cấu trúc không gian của ảnh trong khi cần ít tham số hơn mạng fully connected tương đương [2]. Với đầu vào có Cin kênh và Cout kernel kích thước $k_h × k_w$, số tham số của lớp Conv2D không bias là $k_h k_w C_{\text{in}} C_{\text{out}}$.
+
+Kích thước đầu ra theo một chiều có thể tính bởi:
+
+\begin{equation}
+H_{out} = floor((H_{in} + 2P - K)/S) + 1,
+\end{equation}
+
+
+trong đó $K$ là kích thước bộ lọc, $S$ là bước trượt và $P$ là độ rộng phần đệm. Chiều rộng đầu ra được tính tương tự. Trong CNN của đề tài, các lớp tích chập sử dụng bộ lọc 3×3, bước trượt bằng 1 và phần đệm bằng 1. Do đó, kích thước không gian được giữ nguyên sau phép tích chập và chỉ giảm tại các lớp gộp cực đại.
+
+\subsubsection{Cơ sở sử dụng bộ lọc nhỏ}
+
+Việc xếp chồng các bộ lọc nhỏ cho phép mở rộng vùng thông tin được kết hợp mà vẫn kiểm soát số lượng tham số. Xét trường hợp các lớp đều có $C$ kênh, hai lớp tích chập $3 \times 3$ liên tiếp, với bước trượt bằng 1, tạo trường tiếp nhận lý thuyết $5 \times 5$. Hai lớp này cần $18C^2$ trọng số, trong khi một lớp $5 \times 5$ cần $25C^2$ trọng số. Như vậy, riêng phần trọng số tích chập giảm khoảng $28\%$, đồng thời mô hình có thêm một phép biến đổi phi tuyến giữa hai lớp.
+
+Đây là cơ sở để CNN của đề tài sử dụng hai đơn vị tích chập trong mỗi khối trích xuất đặc trưng. Tuy nhiên, lập luận về số tham số và trường tiếp nhận không đồng nghĩa với việc cấu hình này chắc chắn đạt kết quả phân loại tốt hơn. Ảnh hưởng thực tế của kích thước bộ lọc và độ sâu cần được kiểm chứng bằng các thí nghiệm đối chứng có kiểm soát.
+
+\subsection{Chuẩn hóa theo lô và ReLU}
+
+\subsubsection{Chuẩn hóa theo lô}
+
+Chuẩn hóa theo lô, hay Batch Normalization, sử dụng thống kê của lô dữ liệu để chuẩn hóa giá trị kích hoạt, sau đó điều chỉnh bằng hai tham số học được là $\gamma$ và $\beta$. Dạng khái quát của phép biến đổi là: 
+
+\[
+\hat{x} = \frac{x - \mu_B}{\sqrt{\sigma_B^2 + \varepsilon}}, \qquad y = \gamma \hat{x} + \beta. 
+\] 
+
+Trong đó, $\mu_B$ và $\sigma_B^2$ lần lượt là trung bình và phương sai của các giá trị được dùng để chuẩn hóa; $\varepsilon$ là hằng số nhỏ nhằm ổn định phép chia. Với $C$ kênh, lớp chuẩn hóa có $2C$ tham số học được. Phương pháp này hỗ trợ quá trình lan truyền gradient, giảm độ nhạy đối với khởi tạo và giúp việc huấn luyện mạng sâu thuận lợi hơn [3]. 
+
+Cần phân biệt chế độ huấn luyện với chế độ đánh giá. Khi huấn luyện, lớp chuẩn hóa sử dụng thống kê của lô hiện tại. Khi đánh giá, mô hình sử dụng các thống kê trung bình và phương sai đã được tích lũy. Vì vậy, việc chuyển mô hình sang chế độ đánh giá là một bước cần thiết trong quy trình xác thực và kiểm tra.
+
+\subsubsection{Hàm kích hoạt ReLU}
+
+Hàm ReLU được định nghĩa bởi ReLU(x)=max(0,x). Hàm giữ nguyên giá trị dương và đưa giá trị âm về 0. So với sigmoid hoặc tanh, ReLU có phép tính đơn giản và không bão hòa ở miền dương, nhờ đó thường thuận lợi cho quá trình tối ưu [3].
+
+Trong mô hình của đề tài, một đơn vị tích chập gồm ba thành phần theo thứ tự: tích chập, chuẩn hóa theo lô và ReLU. Phép chuẩn hóa điều chỉnh phân bố giá trị trước khi hàm kích hoạt tạo ra biến đổi phi tuyến. Cấu trúc này được lặp lại thống nhất trong toàn bộ CNN tự thiết kế.
+
+
+\subsection {Các phép gộp và Dropout}
+
+Phép gộp làm giảm kích thước không gian trên từng bản đồ đặc trưng. Gộp cực đại
+giữ lại giá trị lớn nhất trong mỗi cửa sổ, qua đó giảm số phép tính và lượng bộ nhớ
+ở các lớp phía sau, đồng thời giảm phần nào độ nhạy với các dịch chuyển cục bộ nhỏ~[2].
+Với cửa sổ $2 \times 2$ và bước trượt bằng 2, kích thước ảnh trong CNN giảm lần lượt
+từ 224 xuống 112, 56, 28, 14 và 7 sau năm khối.
+
+Sau khối cuối cùng, phép gộp trung bình toàn cục tính trung bình theo hai chiều
+không gian của mỗi kênh. Bản đồ đặc trưng kích thước $256 \times 7 \times 7$
+được chuyển thành véc-tơ 256 chiều. So với việc trải phẳng toàn bộ bản đồ đặc trưng
+rồi nối với một lớp kết nối đầy đủ lớn, cách làm này giảm đáng kể số tham số của
+bộ phân loại.
+
+Dropout được đặt sau phép gộp trung bình. Trong quá trình huấn luyện, phương pháp
+này tạm thời vô hiệu hóa ngẫu nhiên một phần giá trị kích hoạt, nhằm hạn chế sự phụ
+thuộc quá mức vào một số đặc trưng và hỗ trợ giảm quá khớp.
+
+\subsection{Học chuyển giao và ResNet-18}
+
+\subsubsection{Khái niệm học chuyển giao}
+
+Học chuyển giao tái sử dụng kiến thức mà mô hình đã học từ bài toán nguồn để phục vụ bài toán đích. Trong phân loại ảnh, các lớp đầu thường học những đặc trưng tương đối tổng quát, còn các lớp phía sau thể hiện rõ hơn đặc điểm của nhiệm vụ huấn luyện [4].
+
+Khi dữ liệu đích ít, có thể giữ cố định bộ trích xuất đặc trưng và chỉ huấn luyện một lớp phân loại mới. Khi có thêm dữ liệu, tinh chỉnh một phần hoặc toàn bộ mạng cho phép các đặc trưng thích nghi với bài toán đích. Hai chiến lược này khác nhau về mức độ linh hoạt, số tham số cần cập nhật và yêu cầu đối với quá trình tối ưu.
+
+\subsubsection{Kiến trúc ResNet-18}
+
+ResNet sử dụng kết nối phần dư để hỗ trợ huấn luyện mạng sâu. Một khối phần dư học ánh xạ F(x) và cộng kết quả với đầu vào thông qua kết nối tắt:
+
+\begin{equation}
+    y=F(x)+x
+\end{equation}
+
+Kết nối này tạo thêm đường truyền thông tin và gradient, giúp các khối không phải học lại toàn bộ ánh xạ từ đầu [10]. ResNet-18 gồm bốn nhóm khối phần dư với số kênh lần lượt là 64, 128, 256 và 512, tiếp theo là phép gộp trung bình toàn cục và lớp kết nối đầy đủ.
+
+Trong đề tài, mô hình sử dụng các trọng số đã được huấn luyện trên ImageNet [6]. Lớp phân loại 1.000 lớp được thay bằng lớp tuyến tính có 37 đầu ra. Với véc-tơ đặc trưng 512 chiều, lớp phân loại mới có:
+
+\begin{equation}
+    P_{FC}=512×37+37=18981
+\end{equation}
+
+tham số. Tổng số tham số của ResNet-18 sau thay đổi vào khoảng 11,20 triệu. Hai chiến lược đóng băng và tinh chỉnh có cùng kiến trúc và tổng số tham số; điểm khác biệt là phạm vi tham số được cập nhật trong huấn luyện.
+
+\subsubsection{Đóng băng và tinh chỉnh}
+
+Ở phương án đóng băng, các tham số của bộ trích xuất đặc trưng được giữ cố định; chỉ 18.981 tham số của lớp phân loại mới được tối ưu. Cách làm này thu hẹp không gian tìm kiếm và hạn chế việc thay đổi các biểu diễn đã học khi dữ liệu đích còn ít.
+
+Ở phương án tinh chỉnh, toàn bộ tham số của mạng được cập nhật. Mô hình có thể điều chỉnh cả đặc trưng lẫn ranh giới phân loại, nhưng quá trình lan truyền ngược và cập nhật tham số có quy mô lớn hơn. Tốc độ học ban đầu vì vậy được đặt thấp hơn: $10^{-4}$ đối với tinh chỉnh, so với $10^{-3}$ đối với đóng băng và CNN huấn luyện từ đầu. Mục đích là điều chỉnh thận trọng các trọng số đã được huấn luyện trước, thay vì làm thay đổi quá mạnh những đặc trưng hữu ích.
+
+\subsection{Hàm mất mát và tối ưu hóa}
+
+\subsubsection{Hàm mất mát entropy chéo}
+
+Bài toán sử dụng hàm mất mát entropy chéo, thường được gọi là Cross-Entropy. Với N mẫu, hàm mất mát được viết dưới dạng:
+
+\[ \mathcal{L} = -\frac{1}{N} \sum^{N}_{i=1} \log p_{\theta}(y_i \mid x_i) \]
+
+Trong đó, $p_{\theta}(y_i \mid x_i)$ là xác suất mà mô hình gán cho nhãn đúng của mẫu thứ $i$. Khi mô hình gán xác suất thấp cho nhãn đúng, giá trị mất mát tăng; quá trình tối ưu điều chỉnh tham số theo hướng cải thiện các xác suất này.
+
+\subsubsection{Thuật toán AdamW và suy giảm trọng số}
+
+AdamW được sử dụng cho cả ba phương án. Thuật toán duy trì các ước lượng mômen bậc một và bậc hai của gradient như Adam, nhưng tách bước suy giảm trọng số khỏi phép cập nhật dựa trên gradient của hàm mất mát [8]. Trong thực nghiệm, hệ số suy giảm trọng số được đặt bằng $10^{-4}$ cho tất cả mô hình.
+
+\subsubsection{Điều chỉnh tốc độ học theo hàm cosin}
+
+Lịch điều chỉnh theo hàm cosin, hay Cosine Annealing, giảm dần tốc độ học trong quá trình huấn luyện [9]. Tốc độ học tương đối lớn ở giai đoạn đầu giúp mô hình cập nhật nhanh hơn; tốc độ học nhỏ hơn về cuối hỗ trợ điều chỉnh quanh vùng nghiệm đã đạt được.
+
+Các phương án sử dụng cùng loại lịch điều chỉnh tốc độ học. Khác biệt về tốc độ học ban đầu được duy trì giữa phương án tinh chỉnh và hai phương án còn lại để phù hợp với trạng thái khởi tạo của tham số.
+
+
+\subsection{Đánh giá mô hình}
+
+Độ chính xác, hay Accuracy, là tỷ lệ mẫu được dự đoán đúng trên tổng số mẫu đánh
+giá. Chỉ số này phản ánh kết quả chung nhưng có thể chưa thể hiện đầy đủ sự khác biệt
+giữa các lớp. Vì vậy, báo cáo sử dụng thêm Macro-F1, được tính bằng trung bình không
+trọng số của điểm F1 trên 37 lớp.
+
+Với lớp $i$, các đại lượng được xác định như sau:
+\[
+\mathrm{Precision}_i
+=
+\frac{TP_i}{TP_i + FP_i},
+\qquad
+\mathrm{Recall}_i
+=
+\frac{TP_i}{TP_i + FN_i}.
+\]
+
+\[
+F1_i
+=
+\frac{2\,\mathrm{Precision}_i\,\mathrm{Recall}_i}
+{\mathrm{Precision}_i +m  \mathrm{Recall}_i},
+\qquad
+\mathrm{Macro\text{-}F1}
+=
+\frac{1}{37}
+\sum_{i=1}^{37} F1_i.
+\]
+
+Trong đó, $TP_i$ là số mẫu của lớp $i$ được dự đoán đúng; $FP_i$ là số mẫu thuộc
+lớp khác nhưng bị dự đoán thành lớp $i$; $FN_i$ là số mẫu của lớp $i$ bị dự đoán
+sang lớp khác.
+
+Ma trận nhầm lẫn bổ sung thông tin về những lớp bị dự đoán lẫn nhau. Đối với chi
+phí tính toán, cần phân biệt tổng số tham số với số tham số được cập nhật. Đại lượng
+thứ nhất liên quan đến quy mô lưu trữ của mô hình; đại lượng thứ hai phản ánh quy mô
+tối ưu trong huấn luyện. Độ trễ suy luận còn phụ thuộc vào các phép tính trong lượt
+truyền xuôi và điều kiện đo, không thể được suy ra chỉ từ số tham số được cập nhật.
+
+\subsection{Grad-CAM và khả năng giải thích dự đoán}
+
+Grad-CAM tạo bản đồ nhiệt nhằm biểu diễn những vùng ảnh có ảnh hưởng đến điểm
+số của một lớp cụ thể. Phương pháp sử dụng gradient của điểm số lớp đối với các
+bản đồ đặc trưng tại một lớp tích chập. Các gradient được lấy trung bình theo
+không gian để tạo trọng số $\alpha_k^c$, sau đó kết hợp với bản đồ đặc trưng
+$A^k$~[7]:
+\[
+L_{\mathrm{Grad\text{-}CAM}}^c
+=
+\operatorname{ReLU}
+\left(
+\sum_k \alpha_k^c A^k
+\right).
+\]
+
+Những vùng có cường độ cao được dùng để nhận diện phần ảnh đóng góp tích cực
+hơn cho điểm số của lớp đang xét. Tuy nhiên, Grad-CAM không chứng minh mô hình
+suy luận giống con người, cũng không phải là một lời giải thích nhân quả đầy đủ.
+Nếu bản đồ nhiệt chủ yếu tập trung vào nền hoặc các chi tiết không liên quan,
+đó là dấu hiệu cần kiểm tra thêm. Phân tích này nên được thực hiện trên cả các
+trường hợp dự đoán đúng và dự đoán sai, thay vì chỉ lựa chọn một số ví dụ thuận
+lợi.

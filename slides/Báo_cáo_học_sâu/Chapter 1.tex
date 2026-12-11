@@ -1,0 +1,51 @@
+\section*{CHƯƠNG 1. TỔNG QUAN BÀI TOÁN}
+\addcontentsline{toc}{section}{\numberline{}CHƯƠNG 1. TỔNG QUAN BÀI TOÁN}
+\setcounter{section}{1}
+\setcounter{subsection}{0}
+\setcounter{figure}{0}
+\setcounter{table}{0}
+
+\subsection{Bối cảnh và động cơ nghiên cứu}
+Phân loại ảnh là một bài toán nền tảng của thị giác máy tính. Trong các phương pháp học máy truyền thống, chất lượng dự đoán thường phụ thuộc nhiều vào những đặc trưng do con người thiết kế. Mạng nơ-ron sâu tiếp cận bài toán theo hướng khác: học trực tiếp các biểu diễn nhiều cấp độ từ dữ liệu. Đối với ảnh, mạng nơ-ron tích chập khai thác cấu trúc không gian thông qua các bộ lọc cục bộ, từ đó hình thành đặc trưng từ đơn giản đến phức tạp, chẳng hạn đường biên, kết cấu bề mặt và hình dạng của đối tượng [1], [2].
+
+Khả năng tự học đặc trưng cũng đặt ra yêu cầu về dữ liệu. Khi được huấn luyện từ đầu, mô hình phải xác định toàn bộ tham số chỉ từ dữ liệu của bài toán đang xét. Nếu số lượng ảnh có nhãn hạn chế, mô hình có thể học thuộc các mẫu huấn luyện hoặc chưa hình thành được những đặc trưng đủ khái quát. Học chuyển giao giúp giảm khó khăn này bằng cách tái sử dụng các trọng số đã được học trên một bộ dữ liệu lớn, sau đó điều chỉnh mô hình cho nhiệm vụ mới [4].
+
+Xuất phát từ vấn đề trên, báo cáo đặt CNN tự thiết kế và ResNet-18 đã được huấn luyện trước trên ImageNet trong cùng một thiết kế thực nghiệm. ResNet-18 được khảo sát theo hai chiến lược: giữ cố định bộ trích xuất đặc trưng và tinh chỉnh toàn bộ mạng. Việc so sánh không chỉ dựa trên chất lượng phân loại, mà còn xem xét số lượng tham số, chi phí huấn luyện, độ trễ suy luận và vùng ảnh có ảnh hưởng đến dự đoán. Trọng tâm của đề tài là làm rõ sự đánh đổi giữa chất lượng dự đoán, lượng dữ liệu cần thiết và nguồn lực tính toán.
+
+
+\subsection{Phát biểu bài toán}
+
+Đầu vào của hệ thống là một ảnh màu RGB chứa chó hoặc mèo thuộc một trong 37 giống của bộ dữ liệu Oxford-IIIT Pet. Sau tiền xử lý, ảnh được biểu diễn bằng một tensor có kích thước 3×224×224. Đầu ra là nhãn giống mà mô hình dự đoán cho ảnh đó.
+
+Đây là bài toán phân loại ảnh ở mức chi tiết, bởi nhiệm vụ không dừng ở việc phân biệt chó với mèo. Mô hình phải nhận biết những khác biệt nhỏ giữa các giống, thể hiện qua hình dạng đầu, tai, mõm, kết cấu bộ lông, màu sắc và tỷ lệ cơ thể. Trong khi đó, các ảnh thuộc cùng một giống có thể khác nhau đáng kể về tư thế, ánh sáng, góc chụp và bối cảnh.
+
+Vấn đề trung tâm của báo cáo được đặt ra như sau: khi lượng dữ liệu huấn luyện thay đổi, phương án nào trong ba phương án khảo sát mang lại sự cân bằng phù hợp giữa chất lượng phân loại, hiệu quả sử dụng dữ liệu và chi phí tính toán?
+
+
+\subsection{Mục tiêu nghiên cứu và câu hỏi nghiên cứu}
+
+Mục tiêu tổng quát là thực hiện một phép so sánh có hệ thống giữa CNN tự thiết kế và ResNet-18 tiền huấn luyện trên ba mức dữ liệu 10\%, 30\% và 100\%, từ đó làm rõ điều kiện mà mỗi chiến lược phát huy ưu thế.
+
+\begin{itemize}
+    \item \textbf{RQ1:} Transfer Learning cải thiện Accuracy và Macro-F1 bao nhiêu so với CNN được huấn luyện từ đầu?
+    
+    \item \textbf{RQ2:} Đóng băng backbone hay fine-tune toàn bộ mạng mang lại hiệu quả tốt hơn?
+    
+    \item \textbf{RQ3:} Hiệu năng của các mô hình thay đổi như thế nào khi sử dụng 10\%, 30\% và 100\% dữ liệu huấn luyện?
+    
+    \item \textbf{RQ4:} Kích thước kernel và độ sâu mạng ảnh hưởng như thế nào đến CNN tự thiết kế?
+\end{itemize}
+
+Chín thí nghiệm chính được sử dụng để phân tích ba câu hỏi đầu, trong đó Macro-F1 là chỉ số có đủ thông tin để đối chiếu giữa các phương án. Đối với câu hỏi thứ tư, báo cáo trình bày cơ sở lựa chọn kiến trúc và đề xuất cách kiểm chứng.
+
+\subsection{Phạm vi và nội dung thực hiện}
+
+Thực nghiệm được giới hạn ở bộ dữ liệu Oxford-IIIT Pet, một kiến trúc CNN tự thiết kế và một kiến trúc đã được huấn luyện trước là ResNet-18. Mỗi cấu hình sử dụng giá trị khởi tạo ngẫu nhiên bằng 42. Các phương án dùng cùng kích thước đầu vào, cùng cách chia dữ liệu, cùng số vòng huấn luyện và cùng tiêu chí lựa chọn bản lưu mô hình. Tập kiểm tra chính thức được giữ cố định trong toàn bộ thực nghiệm.
+
+Trong phạm vi đó, báo cáo thực hiện ba nội dung chính. Thứ nhất, xây dựng các tập dữ liệu huấn luyện lồng nhau để khảo sát ảnh hưởng của lượng dữ liệu. Thứ hai, triển khai CNN gồm năm khối trích xuất đặc trưng và hai chiến lược học chuyển giao với ResNet-18. Thứ ba, so sánh kết quả phân loại với quy mô mô hình, đồng thời bổ sung phân tích định tính để xem xét các dạng lỗi và vùng ảnh liên quan đến dự đoán.
+
+Mục tiêu không phải là đạt kết quả cao nhất tuyệt đối trên Oxford-IIIT Pet, mà là phân tích hành vi của các phương án trong một thiết lập cụ thể. Do chưa lặp lại thí nghiệm với nhiều giá trị khởi tạo ngẫu nhiên, các chênh lệch nhỏ được xem là kết quả quan sát, không phải bằng chứng thống kê về ưu thế tuyệt đối của một phương án.
+
+\subsection{Cấu trúc báo cáo}
+
+Chương 2 trình bày cơ sở lý thuyết về CNN, học chuyển giao, tối ưu hóa, các chỉ số đánh giá và Grad-CAM. Chương 3 mô tả dữ liệu, cách chia tập và quy trình tiền xử lý. Chương 4 trình bày kiến trúc mô hình và thiết kế thực nghiệm. Chương 5 phân tích kết quả, sự đánh đổi về tài nguyên và giới hạn của bằng chứng thực nghiệm. Chương 6 tổng hợp kết luận, nêu hạn chế và đề xuất hướng phát triển.

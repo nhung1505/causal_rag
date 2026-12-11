@@ -1,0 +1,214 @@
+% ============================================================
+% PHẦN 3. THIẾT LẬP THỰC NGHIỆM VÀ ĐÁNH GIÁ
+% ============================================================
+
+\section{Thực nghiệm và đánh giá}
+
+
+% ------------------------------------------------------------
+% SLIDE 11. CẤU HÌNH HUẤN LUYỆN
+% ------------------------------------------------------------
+
+\begin{frame}
+\frametitle{Các mô hình được huấn luyện trong cùng điều kiện thực nghiệm}
+\vspace{-0.5cm}
+
+\begin{columns}[T,onlytextwidth]
+\column{0.47\textwidth}
+
+\begin{block}{Cấu hình chung}
+
+\begin{itemize}
+
+    \item Hàm mất mát:
+    Cross-Entropy;
+
+    \item bộ tối ưu:
+    AdamW;
+
+    \item số epoch:
+    100;
+
+    \item batch size:
+    64;
+
+    \item weight decay:
+    $10^{-4}$;
+
+    \item scheduler:
+    Cosine Annealing;
+
+    \item seed:
+    42.
+
+\end{itemize}
+
+\end{block}
+
+\column{0.49\textwidth}
+
+\begin{block}{Learning rate}
+
+\begin{center}
+
+\renewcommand{\arraystretch}{1.0}
+
+\begin{tabular}{|l|c|}
+    \hline
+    \textbf{Phương án} &
+    \textbf{Learning rate} \\
+    \hline
+
+    CNN tự huấn luyện
+    & $10^{-3}$ \\
+    \hline
+
+    ResNet-18 Frozen
+    & $10^{-3}$ \\
+    \hline
+
+    ResNet-18 Fine-tune
+    & $10^{-4}$ \\
+    \hline
+\end{tabular}
+
+\end{center}
+
+\end{block}
+
+\begin{block}{Thiết bị}
+GPU NVIDIA A100 - 40GB
+\end{block}
+
+\end{columns}
+
+\begin{beamercolorbox}[
+    rounded=true,
+    sep=0.1em,
+    wd=\textwidth
+]{block body alerted}
+    \textbf{Nguyên tắc so sánh:}
+    Các mô hình sử dụng cùng cách chia dữ liệu, phép biến đổi ảnh,
+số epoch và tiêu chí lựa chọn checkpoint.
+\end{beamercolorbox}
+
+\end{frame}
+
+
+% ------------------------------------------------------------
+% SLIDE 12. CHỈ SỐ ĐÁNH GIÁ
+% ------------------------------------------------------------
+\begin{frame}
+\frametitle{Đánh giá hiệu năng và chi phí tính toán}
+
+\vspace{-0.35cm}
+
+\begin{columns}[T,onlytextwidth]
+
+% ==================== LEFT COLUMN ====================
+\column{0.50\textwidth}
+
+\begin{block}{Hiệu năng phân loại}
+
+\textbf{Accuracy} đo tỷ lệ mẫu được dự đoán đúng:
+
+\[
+\mathrm{Accuracy}
+=
+\frac{\text{Số mẫu dự đoán đúng}}
+     {\text{Tổng số mẫu}}.
+\]
+
+\textbf{Macro-F1} là trung bình F1 của tất cả 37 lớp:
+
+\[
+\mathrm{Macro\text{-}F1}
+=
+\frac{1}{37}
+\sum_{i=1}^{37} F1_i.
+\]
+
+\end{block}
+
+
+% ==================== RIGHT COLUMN ====================
+\column{0.46\textwidth}
+
+\begin{block}{Chỉ số báo cáo}
+
+\begin{itemize}
+    \setlength{\itemsep}{0.35em}
+
+    \item Accuracy và Macro-F1;
+
+    \item Ma trận nhầm lẫn;
+
+    \item Tổng số tham số và số tham số trainable;
+
+    \item Thời gian huấn luyện;
+
+    \item Độ trễ suy luận (ms/ảnh).
+
+\end{itemize}
+
+\end{block}
+
+\end{columns}
+
+\vspace{0.1cm}
+
+\begin{beamercolorbox}[
+    rounded=true,
+    sep=0.1em,
+    wd=\textwidth
+]{block body alerted}
+    \textbf{Nguyên tắc lựa chọn mô hình:}
+    checkpoint được chọn theo \textbf{Accuracy cao nhất trên tập validation};
+    tập test chỉ được sử dụng để đánh giá cuối cùng.
+\end{beamercolorbox}
+
+\end{frame}
+
+
+% ------------------------------------------------------------
+% SLIDE 13. QUY TRÌNH THỰC NGHIỆM
+% ------------------------------------------------------------
+\begin{frame}
+\frametitle{Quy trình thực nghiệm có thể tái lập}
+
+\begin{enumerate}
+
+    \item Đọc cấu hình YAML, thiết lập seed và lựa chọn thiết bị.
+
+    \item Xây dựng DataLoader cố định cho train, validation và test.
+
+    \item Huấn luyện mô hình và ghi lại kết quả theo từng epoch.
+
+    \item Lựa chọn checkpoint có validation Accuracy cao nhất.
+
+    \item Đánh giá trên tập test và tổng hợp vào
+    \texttt{experiments.csv}.
+
+\end{enumerate}
+
+\vspace{0.1cm}
+
+\begin{block}{Tổng quan quy trình thực nghiệm }
+\begin{center}
+\textbf{Cấu hình}
+$\rightarrow$
+\textbf{Huấn luyện}
+$\rightarrow$
+\textbf{Validation}
+$\rightarrow$
+\textbf{Test}
+$\rightarrow$
+\textbf{Báo cáo}
+\end{center}
+\end{block}
+
+\vfill
+
+
+
+\end{frame}

@@ -1,0 +1,279 @@
+\section*{CHƯƠNG 4: MÔ HÌNH VÀ THIẾT KẾ THỰC NGHIỆM}
+\addcontentsline{toc}{section}{\numberline{}CHƯƠNG 4: MÔ HÌNH VÀ THIẾT KẾ THỰC NGHIỆM}
+\setcounter{section}{4}
+\setcounter{subsection}{0}
+\setcounter{figure}{0}
+\setcounter{table}{0}
+
+\subsection{Tổng quan các phương án}
+
+Ba phương án mô hình được kết hợp với ba mức dữ liệu, tạo thành chín thí nghiệm chính, ký hiệu từ E01 đến E09. Ở cùng một mức dữ liệu, các phương án sử dụng đúng cùng tập ảnh huấn luyện. Tập xác thực và tập kiểm tra được giữ cố định trong toàn bộ ma trận thực nghiệm.
+
+\begin{table}[htbp]
+    \centering
+    \begin{tabular}{|l|l|l|l|} 
+        \hline
+        \rowcolor{gray!30} 
+        \textbf {Phương án} & \textbf {10\%} & \textbf {30\%} & \textbf {100\%} \\ \hline
+        CNN tự huấn luyện & E01 & E02 & E03 \\ \hline
+        ResNet-18 Frozen & E04 & E05 & E06 \\ \hline
+        ResNet-18 Fine-tune & E07 & E08 & E09 \\ \hline
+    \end{tabular}
+    % \text {\textit{}}
+    \caption{Ma trận chín thí nghiệm chính E01- E09. }
+    \label{tab:mau_bang}
+\end{table}
+
+Cách bố trí này hỗ trợ hai hướng đối chiếu: so sánh các mô hình khi lượng dữ liệu không đổi và so sánh cùng một mô hình khi lượng dữ liệu tăng lên.
+
+\subsection{CNN tự thiết kế}
+
+\subsubsection{Kiến trúc tổng thể}
+
+CNN gồm năm khối trích xuất đặc trưng. Mỗi khối có hai đơn vị tích chập; mỗi
+đơn vị gồm một lớp tích chập $3 \times 3$ không sử dụng hệ số chệch, một lớp
+chuẩn hóa theo lô và hàm ReLU. Sau hai đơn vị này là một phép gộp cực đại để
+giảm một nửa kích thước không gian.
+
+Số kênh đầu ra của năm khối lần lượt là 32, 64, 128, 192 và 256. Sau khối thứ
+năm, bản đồ đặc trưng có kích thước $256 \times 7 \times 7$. Phép gộp trung
+bình thích nghi đưa mỗi kênh về một giá trị, tạo véc-tơ 256 chiều. Véc-tơ này
+đi qua Dropout và lớp tuyến tính có 37 đầu ra.
+
+Kiến trúc tổng thể của mô hình được minh họa trong
+Hình~\ref{fig:scratch-cnn}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[
+        width=0.92\linewidth,
+        height=0.62\textheight,
+        keepaspectratio
+    ]{Figures/scratch_cnn-1.png}
+    \caption{Kiến trúc mô hình CNN huấn luyện từ đầu}
+    \label{fig:scratch-cnn}
+\end{figure}
+
+Cấu hình chi tiết và kích thước bản đồ đặc trưng sau từng tầng được trình bày
+trong Bảng~\ref{tab:scratch-cnn-architecture}.
+
+\begin{table}[htbp]
+    \centering
+    \caption{Cấu hình chi tiết của CNN tự thiết kế}
+    \label{tab:scratch-cnn-architecture}
+
+    \renewcommand{\arraystretch}{1.25}
+    \setlength{\tabcolsep}{6pt}
+
+    \begin{tabular}{
+        |>{\raggedright\arraybackslash}p{0.14\textwidth}
+        |>{\raggedright\arraybackslash}p{0.52\textwidth}
+        |>{\centering\arraybackslash}p{0.22\textwidth}|
+    }
+        \hline
+        \rowcolor{gray!20}
+        \textbf{Tầng}
+        & \textbf{Phép biến đổi}
+        & \textbf{Feature map đầu ra} \\
+        \hline
+
+        Input
+        & Ảnh RGB
+        & $3 \times 224 \times 224$ \\
+        \hline
+
+        Stage 1
+        & $2 \times (\mathrm{Conv}\ 3 \times 3 + \mathrm{BN} + \mathrm{ReLU})$
+          + MaxPool
+        & $32 \times 112 \times 112$ \\
+        \hline
+
+        Stage 2
+        & $2 \times (\mathrm{Conv}\ 3 \times 3 + \mathrm{BN} + \mathrm{ReLU})$
+          + MaxPool
+        & $64 \times 56 \times 56$ \\
+        \hline
+
+        Stage 3
+        & $2 \times (\mathrm{Conv}\ 3 \times 3 + \mathrm{BN} + \mathrm{ReLU})$
+          + MaxPool
+        & $128 \times 28 \times 28$ \\
+        \hline
+
+        Stage 4
+        & $2 \times (\mathrm{Conv}\ 3 \times 3 + \mathrm{BN} + \mathrm{ReLU})$
+          + MaxPool
+        & $192 \times 14 \times 14$ \\
+        \hline
+
+        Stage 5
+        & $2 \times (\mathrm{Conv}\ 3 \times 3 + \mathrm{BN} + \mathrm{ReLU})$
+          + MaxPool
+        & $256 \times 7 \times 7$ \\
+        \hline
+
+        Classifier
+        & Adaptive AvgPool + Flatten + Dropout + Linear
+        & 37 lớp \\
+        \hline
+    \end{tabular}
+\end{table}
+
+% Không cho hình/bảng của phần Kiến trúc tổng thể trôi sang phần tiếp theo
+\FloatBarrier
+
+
+\subsubsection{Phân tích số tham số}
+
+Mỗi lớp tích chập không sử dụng hệ số chệch có
+$k_h k_w C_{\mathrm{in}} C_{\mathrm{out}}$ tham số. Mỗi lớp chuẩn hóa theo lô
+có thêm $2C_{\mathrm{out}}$ tham số học được. Với hai lớp tích chập và hai lớp
+chuẩn hóa trong một khối, tổng số tham số là:
+\[
+P_s
+=
+9C_{\mathrm{in}}C_{\mathrm{out}}
++
+9C_{\mathrm{out}}^2
++
+4C_{\mathrm{out}}.
+\]
+
+Lớp phân loại cuối có
+\[
+256 \times 37 + 37 = 9\,509
+\]
+tham số. Phân bổ chi tiết được trình bày trong
+Bảng~\ref{tab:cnn-parameters}.
+
+\begin{table}[htbp]
+    \centering
+    \caption{Số lượng tham số của CNN tự thiết kế}
+    \label{tab:cnn-parameters}
+
+    \renewcommand{\arraystretch}{1.25}
+    \setlength{\tabcolsep}{8pt}
+
+    \begin{tabular}{
+        |>{\raggedright\arraybackslash}p{0.68\textwidth}
+        |>{\raggedleft\arraybackslash}p{0.20\textwidth}|
+    }
+        \hline
+        \rowcolor{gray!20}
+        \textbf{Thành phần}
+        & \multicolumn{1}{c|}{\textbf{Số tham số}} \\
+        \hline
+
+        Khối 1, từ 3 lên 32 kênh
+        & 10.208 \\
+        \hline
+
+        Khối 2, từ 32 lên 64 kênh
+        & 55.552 \\
+        \hline
+
+        Khối 3, từ 64 lên 128 kênh
+        & 221.696 \\
+        \hline
+
+        Khối 4, từ 128 lên 192 kênh
+        & 553.728 \\
+        \hline
+
+        Khối 5, từ 192 lên 256 kênh
+        & 1.033.216 \\
+        \hline
+
+        Lớp phân loại, từ 256 xuống 37 chiều
+        & 9.509 \\
+        \hline
+
+        \textbf{Tổng cộng}
+        & \textbf{1.883.909} \\
+        \hline
+    \end{tabular}
+\end{table}
+
+\FloatBarrier
+
+Phần lớn tham số tập trung ở hai khối cuối do số kênh tăng. Việc chọn 192 kênh
+ở khối thứ tư, thay vì tiếp tục nhân đôi từ 128 lên 256, giúp kiểm soát quy mô
+mô hình. Nếu khối này dùng 256 kênh, riêng số tham số của khối sẽ tăng từ khoảng
+553,7 nghìn lên 885,8 nghìn; khối kế tiếp cũng phải nhận đầu vào có nhiều kênh
+hơn. Vì vậy, 192 kênh là một lựa chọn thiết kế nhằm tăng dần khả năng biểu diễn
+mà không mở rộng mô hình quá nhanh, không phải một giá trị đã được chứng minh
+là tối ưu.
+
+\subsubsection{Cơ sở lựa chọn độ sâu và kích thước bộ lọc}
+
+Mô hình có tổng cộng 10 lớp tích chập, được tổ chức thành năm khối, mỗi khối hai lớp. Cách tổ chức này cho phép kết hợp đặc trưng qua nhiều phép biến đổi trước mỗi lần giảm kích thước không gian. Bộ lọc 3×3 được sử dụng thống nhất để kiểm soát số tham số và thuận tiện cho việc xếp chồng nhiều lớp.
+
+Sau năm lần gộp cực đại, kích thước không gian giảm từ 224×224 xuống 7×7. Với cấu hình đã mô tả, trường tiếp nhận lý thuyết sau phép gộp cuối đạt khoảng 156×156; phép gộp trung bình toàn cục tiếp tục tổng hợp thông tin trên toàn bộ các vị trí còn lại. Thiết kế vì vậy kết hợp việc học chi tiết cục bộ ở các lớp đầu với vùng quan sát rộng hơn ở các lớp cuối.
+
+Các phân tích trên giải thích ý đồ thiết kế, nhưng chưa trả lời định lượng câu hỏi về cấu hình tốt nhất. Để kiểm chứng, cần so sánh bộ lọc 3×3 với 5×5 khi giữ nguyên số khối và số kênh; đồng thời so sánh một, hai hoặc nhiều hơn hai đơn vị tích chập trong mỗi khối. Những thí nghiệm này cần dùng chung quy trình huấn luyện và được lặp lại với nhiều giá trị khởi tạo ngẫu nhiên.
+
+
+\subsection{Hai chiến lược học chuyển giao với ResNet-18}
+\subsubsection{Giữ cố định bộ trích xuất đặc trưng}
+
+ResNet-18 được khởi tạo từ mô hình đã được huấn luyện trước trên ImageNet. Lớp phân loại ban đầu được thay thế bằng một lớp tuyến tính ánh xạ véc-tơ đặc trưng 512 chiều sang 37 lớp đầu ra. Bộ trích xuất đặc trưng được đóng băng, do đó các tham số của phần này được giữ cố định trong quá trình huấn luyện. Chỉ các tham số của lớp phân loại được tối ưu, với tốc độ học ban đầu bằng $10^{-3}$.
+
+Tổng số tham số của mô hình vẫn vào khoảng 11,20 triệu, nhưng số tham số được cập nhật chỉ là 18.981, tương đương khoảng 0,17\% tổng số tham số. Lợi ích chính nằm ở việc giảm số gradient cần lưu và số tham số cần cập nhật trong huấn luyện.
+
+Việc đóng băng không loại bỏ bộ trích xuất đặc trưng khỏi quá trình dự đoán. Mỗi ảnh vẫn phải đi qua toàn bộ mạng ResNet-18 trong lượt truyền xuôi. Vì vậy, không thể suy ra rằng mô hình đóng băng có độ trễ suy luận thấp hơn đáng kể chỉ vì có ít tham số được cập nhật hơn.
+
+
+
+\subsubsection{Tinh chỉnh toàn bộ mạng}
+
+Ở phương án tinh chỉnh, toàn bộ tham số của ResNet-18, bao gồm bộ trích xuất đặc trưng và lớp phân loại, đều được cập nhật. Tốc độ học ban đầu bằng $10^{-4}$, thấp hơn một bậc so với phương án đóng băng.
+
+Số tham số được tối ưu vào khoảng 11,20 triệu, lớn hơn khoảng 590 lần so với phương án chỉ huấn luyện lớp phân loại. Đổi lại, mô hình có khả năng điều chỉnh các đặc trưng đã học để phù hợp hơn với những khác biệt giữa 37 giống vật nuôi. Lợi ích thực tế của khả năng thích nghi này cần được xem xét cùng lượng dữ liệu và kết quả thực nghiệm, thay vì mặc định rằng cập nhật nhiều tham số hơn sẽ luôn cho kết quả tốt hơn.
+
+
+\subsection{Cấu hình huấn luyện chung}
+
+Các phương án dùng chung hàm mất mát, thuật toán tối ưu, kích thước lô, hệ số suy giảm trọng số, lịch điều chỉnh tốc độ học và số vòng huấn luyện. Tốc độ học ban đầu được điều chỉnh riêng cho phương án tinh chỉnh.
+
+\begin{table}[htbp]
+    \centering
+    \begin{tabular}{|l|l|}
+        \hline
+        \rowcolor{gray!30} 
+        \textbf{Thuộc tính} & \textbf{Thiết lập} \\ \hline
+        Hàm mất mát & Cross-Entropy \\ \hline
+        Optimizer & AdamW \\ \hline
+        Số epoch & 100 \\ \hline
+        Batch size & 64 \\ \hline
+        Weight & decay \\ \hline
+        Schedule & $10^{-4}$\\ \hline
+        Seed & 42 \\ \hline
+        Thiết bị & NVIDIA A100-40GB \\ \hline
+    \end{tabular}
+    \caption{Cấu hình huấn luyện dùng chung}
+    \label{tab:mau_bang}
+\end{table}
+
+
+\begin{table}[htbp]
+    \centering
+    \begin{tabular}{|l|l|}
+        \hline
+        \rowcolor{gray!30} 
+        \textbf{Phương án} & \textbf{Learning rate ban đầu} \\ \hline
+        CNN tự huấn luyện & $10^{-3}$ \\ \hline
+        ResNet-18 Frozen  & $10^{-3}$ \\ \hline
+        ResNet-18 Fine-tune  & $10^{-4}$ \\ \hline
+    \end{tabular}
+    \caption{Learing rate cho từng phương án}
+    \label{tab:mau_bang}
+\end{table}
+
+Việc dùng chung nhiều thành phần của quy trình giúp hạn chế các yếu tố gây nhiễu trong phép so sánh. Tuy nhiên, cùng số vòng huấn luyện không đồng nghĩa với cùng chi phí tính toán, vì các phương án có quy mô mạng và phạm vi cập nhật tham số khác nhau.
+
+\subsection{Đánh giá và bảo đảm khả năng tái lập}
+Mỗi thí nghiệm được thực hiện theo một quy trình thống nhất. Trước khi huấn luyện, cấu hình thí nghiệm được nạp từ tệp YAML, giá trị khởi tạo ngẫu nhiên được thiết lập, thiết bị tính toán được xác định và các bộ nạp dữ liệu được xây dựng theo phân hoạch đã định. Mỗi mô hình được huấn luyện trong 100 vòng; giá trị hàm mất mát, độ chính xác và Macro-F1 được theo dõi và ghi nhận sau từng vòng huấn luyện.
+
+Trong quá trình huấn luyện, bản lưu mô hình đạt độ chính xác cao nhất trên tập xác thực được lựa chọn làm mô hình cuối cùng để đánh giá trên tập kiểm tra. Tiêu chí lựa chọn này được áp dụng nhất quán cho tất cả các phương án nhằm bảo đảm tính công bằng khi so sánh. Macro-F1 được sử dụng như một chỉ số bổ sung để phân tích hiệu năng phân loại, nhưng không được sử dụng để thay đổi tiêu chí lựa chọn mô hình đã xác định trước.
+
+Sau khi hoàn tất huấn luyện, mô hình được lựa chọn được đánh giá trên tập kiểm tra và các kết quả được lưu phục vụ phân tích. Các đầu ra bao gồm ma trận nhầm lẫn, biểu đồ so sánh hiệu năng, thống kê số tham số, độ trễ suy luận và bản đồ Grad-CAM. Đồng thời, mỗi thí nghiệm lưu lại cấu hình, phiên bản mã nguồn, bản lưu mô hình và diễn biến các chỉ số trong suốt quá trình huấn luyện nhằm hỗ trợ việc kiểm tra và tái lập kết quả. Đối với các thí nghiệm được lặp lại với nhiều giá trị khởi tạo ngẫu nhiên, mỗi lần chạy được gán một định danh riêng tương ứng với giá trị khởi tạo để bảo đảm khả năng truy vết và tránh nhầm lẫn giữa các kết quả.

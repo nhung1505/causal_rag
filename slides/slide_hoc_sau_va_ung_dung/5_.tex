@@ -1,0 +1,255 @@
+% ============================================================
+% PHẦN 5. GIẢI THÍCH MÔ HÌNH VÀ KẾT LUẬN
+% ============================================================
+
+\section{Giải thích mô hình và kết luận}
+
+
+% ------------------------------------------------------------
+% SLIDE 19. PHƯƠNG PHÁP GRAD-CAM
+% ------------------------------------------------------------
+
+\begin{frame}
+\frametitle{Grad-CAM cho biết vùng ảnh chi phối dự đoán}
+\vspace{-0.3cm}
+
+Với lớp dự đoán $c$, trọng số của feature map thứ $k$ được tính bởi:
+
+\[
+    \alpha_k^c
+    =
+    \frac{1}{Z}
+    \sum_i \sum_j
+    \frac{\partial y^c}
+    {\partial A_{ij}^{k}}.
+\]
+
+Bản đồ chú ý Grad-CAM:
+
+\[
+    L_{\mathrm{Grad\text{-}CAM}}^c
+    =
+    \operatorname{ReLU}
+    \left(
+        \sum_k \alpha_k^c A^k
+    \right).
+\]
+
+
+\begin{columns}[T,onlytextwidth]
+
+\column{0.32\textwidth}
+\centering
+
+{\small\bfseries CNN tự huấn luyện (E03)}\\[0.08cm]
+
+\includegraphics[
+    width=\linewidth,
+    height=0.28\textheight,
+    keepaspectratio
+]{figures/gradcam_E03_Birman_51.jpg}
+
+\column{0.32\textwidth}
+\centering
+
+{\small\bfseries ResNet Frozen (E06)}\\[0.08cm]
+
+\includegraphics[
+    width=\linewidth,
+    height=0.28\textheight,
+    keepaspectratio
+]{figures/gradcam_E06_Birman_51.jpg}
+
+\column{0.32\textwidth}
+\centering
+
+{\small\bfseries ResNet Fine-tune (E09)}\\[0.08cm]
+
+\includegraphics[
+    width=\linewidth,
+    height=0.28\textheight,
+    keepaspectratio
+]{figures/gradcam_E09_Birman_51.jpg}
+
+\end{columns}
+
+\vspace{-0.2cm}
+\begin{center}
+\small
+\textcolor{hustprimary}{\textbf{Màu đỏ}}
+biểu thị vùng ảnh có ảnh hưởng lớn nhất đến dự đoán.
+\end{center}
+
+\vfill
+
+\end{frame}
+
+% ------------------------------------------------------------
+% SLIDE 20. ĐÚNG VÌ LÝ DO SAI
+% ------------------------------------------------------------
+\begin{frame}
+\frametitle{Dự đoán đúng không đồng nghĩa với lập luận đúng}
+
+\vspace{-0.35cm}
+
+\begin{columns}[c,onlytextwidth]
+
+\column{0.47\textwidth}
+
+\begin{center}
+
+\includegraphics[
+    width=0.95\linewidth,
+    height=0.48\textheight,
+    keepaspectratio
+]{figures/correct_wrong_reason_1.jpg}
+
+\vspace{0.08cm}
+
+{\small\textit{Ảnh đầu vào và vùng chú ý Grad-CAM}}
+
+\end{center}
+
+\column{0.49\textwidth}
+
+\begin{block}{Phân tích trường hợp}
+
+\begin{itemize}
+    \setlength{\itemsep}{0.35em}
+
+    \item \textbf{Nhãn thật:}
+    \textcolor{hustprimary}{\textbf{Beagle}}
+
+    \item \textbf{Dự đoán:}
+    \textcolor{hustprimary}{\textbf{Beagle}}
+
+    \item Mô hình dự đoán đúng nhưng vùng chú ý tập trung
+    chủ yếu vào \textbf{nền và chi tiết không liên quan}. Các đặc trưng quan trọng của thú cưng
+    không phải vùng có ảnh hưởng lớn nhất.
+
+\end{itemize}
+
+\end{block}
+
+\end{columns}
+
+\vspace{0.1cm}
+
+\begin{alertblock}{Kết luận}
+Độ chính xác cao chưa đủ để khẳng định mô hình đã học
+đúng đặc trưng; cần kết hợp đánh giá định lượng với Grad-CAM.
+\end{alertblock}
+
+\end{frame}
+
+
+% ------------------------------------------------------------
+% SLIDE 21. KẾT LUẬN
+% ------------------------------------------------------------
+\begin{frame}
+\frametitle{Frozen hiệu quả khi ít dữ liệu, Fine-tune tốt nhất khi đủ dữ liệu}
+
+\vspace{-0.3cm}
+
+\begin{block}{Kết quả chính}
+
+\begin{itemize}
+    \setlength{\itemsep}{0.20em}
+
+    \item Với \textbf{10\% và 30\% dữ liệu},
+    \textcolor{hustprimary}{\textbf{ResNet-18 Frozen}}
+    đều đạt kết quả tốt nhất, với Macro-F1 lần lượt là
+    \textbf{85,83\%} và \textbf{88,42\%}.
+
+    \item Với \textbf{100\% dữ liệu},
+    \textcolor{hustprimary}{\textbf{ResNet-18 Fine-tune}}
+    đạt kết quả cao nhất với Macro-F1 \textbf{89,52\%},
+    nhỉnh hơn Frozen ở mức \textbf{89,30\%}.
+
+    \item CNN tự huấn luyện cải thiện rõ rệt khi tăng dữ liệu:
+    Macro-F1 tăng từ \textbf{12,11\%} lên \textbf{66,37\%}.
+
+    \item Kết quả cho thấy
+    \textcolor{hustprimary}{\textbf{Frozen phù hợp khi dữ liệu hạn chế}},
+    còn \textcolor{hustprimary}{\textbf{Fine-tune hiệu quả hơn khi có đủ dữ liệu}}.
+
+\end{itemize}
+
+\end{block}
+
+\begin{block}{Hạn chế và hướng phát triển}
+
+\begin{itemize}
+    \setlength{\itemsep}{0.05em}
+
+    \item Thử nghiệm mới sử dụng một dataset,
+    một backbone pretrained và một seed.
+
+    \item Có thể mở rộng với nhiều seed, backbone khác nhau
+    và dữ liệu ảnh thực tế Việt Nam.
+
+\end{itemize}
+
+\end{block}
+
+\end{frame}
+
+\begin{frame}
+\frametitle{Phân công công việc theo ba mô-đun}
+
+\vspace{-0.3cm}
+
+\begin{block}{Nhiệm vụ chính}
+
+\renewcommand{\arraystretch}{1.35}
+
+\begin{tabular}{p{0.20\textwidth}|p{0.70\textwidth}}
+
+\textbf{\color{hustprimary}Thành viên 1}
+\newline
+\textit{Hồ Tuấn Long}
+&
+\textbf{Dữ liệu và CNN tự thiết kế:}
+tiền xử lý dữ liệu, tạo các tập 10\%--30\%--100\%;
+xây dựng CNN; khảo sát kích thước kernel và độ sâu mạng.
+\\
+
+\hline
+
+\textbf{\color{hustprimary}Thành viên 2}
+\newline
+\textit{Ngọc Huyền}
+&
+\textbf{Transfer learning:}
+xây dựng ResNet-18 đóng băng backbone và fine-tune toàn mạng;
+thiết lập siêu tham số và thực hiện các thí nghiệm tương ứng.
+\\
+
+\hline
+
+\textbf{\color{hustprimary}Thành viên 3}
+\newline
+\textit{Nguyễn Nhung}
+&
+\textbf{Đánh giá và trực quan hóa:}
+tính các metric, ma trận nhầm lẫn, số tham số và độ trễ;
+tạo Grad-CAM, tổng hợp bảng và biểu đồ kết quả.
+\\
+
+\end{tabular}
+
+\end{block}
+
+
+\begin{beamercolorbox}[
+    rounded=true,
+    sep=0.1em,
+    wd=\textwidth
+]{block body alerted}
+    \textbf{Công việc chung:}
+    Cả nhóm cùng kiểm thử mã nguồn, phân tích kết quả,
+hoàn thiện báo cáo, slide.
+\end{beamercolorbox}
+
+
+\end{frame}

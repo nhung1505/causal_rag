@@ -1,0 +1,11 @@
+\section*{TÓM TẮT}
+\phantomsection\addcontentsline{toc}{section}{\numberline {}TÓM TẮT}
+Báo cáo so sánh hai hướng tiếp cận đối với bài toán phân loại ảnh vật nuôi: huấn luyện mạng nơ-ron tích chập từ đầu và học chuyển giao từ mô hình đã được huấn luyện trước. Thực nghiệm được thực hiện trên bộ dữ liệu Oxford-IIIT Pet, gồm 37 giống chó và mèo, với ba phương án: CNN tự thiết kế, ResNet-18 giữ cố định bộ trích xuất đặc trưng và ResNet-18 tinh chỉnh toàn bộ mạng. Mỗi phương án được đánh giá ở ba mức dữ liệu huấn luyện là 10\%, 30\% và 100\%. Các tập con có quan hệ bao hàm; tập xác thực và tập kiểm tra được giữ cố định để hạn chế ảnh hưởng của việc lựa chọn mẫu đến kết quả so sánh.
+
+Kết quả cho thấy học chuyển giao mang lại lợi thế rõ rệt trong điều kiện dữ liệu có nhãn hạn chế. ResNet-18 đóng băng đạt Macro-F1 lần lượt là 85,83\% và 88,42\% ở hai mức dữ liệu 10\% và 30\%, cao hơn đáng kể so với CNN huấn luyện từ đầu. Khi sử dụng toàn bộ dữ liệu huấn luyện, ResNet-18 tinh chỉnh đạt Macro-F1 cao nhất, bằng 89,52\%, nhưng chỉ cao hơn phương án đóng băng 0,22 điểm phần trăm accuracy. Vì mỗi cấu hình mới được thực hiện với một giá trị khởi tạo ngẫu nhiên, chênh lệch nhỏ này chưa đủ để khẳng định ưu thế ổn định của phương án tinh chỉnh.
+
+Về quy mô mô hình, CNN tự thiết kế có 1.883.909 tham số, trong khi ResNet-18 có khoảng 11,20 triệu tham số sau khi thay lớp phân loại. Tuy nhiên, phương án đóng băng chỉ cập nhật 18.981 tham số của lớp phân loại, qua đó giảm đáng kể quy mô tối ưu trong quá trình huấn luyện. Báo cáo đồng thời phân biệt chi phí huấn luyện với chi phí suy luận, phân tích vai trò của lượng dữ liệu và nêu giới hạn của các nhận xét định tính dựa trên ma trận nhầm lẫn, diễn biến huấn luyện và Grad-CAM.
+
+\textbf{Từ khóa:} phân loại ảnh; mạng nơ-ron tích chập; học chuyển giao; ResNet-18; Oxford-IIIT Pet.
+
+\newpage

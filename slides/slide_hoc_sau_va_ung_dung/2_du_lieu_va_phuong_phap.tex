@@ -1,0 +1,515 @@
+% ============================================================
+% PHẦN 2. DỮ LIỆU VÀ PHƯƠNG PHÁP
+% ============================================================
+
+\section{Dữ liệu và phương pháp}
+
+
+% ------------------------------------------------------------
+% SLIDE 4. BỘ DỮ LIỆU
+% ------------------------------------------------------------
+
+\begin{frame}
+\frametitle{Oxford-IIIT Pet là bài toán phân loại ảnh fine-grained}
+
+\begin{columns}[T,onlytextwidth]
+
+\column{0.56\textwidth}
+
+\begin{itemize}
+
+    \item Bộ dữ liệu gồm \textbf{7.349 ảnh} chó và mèo,
+    được chia thành \textbf{37 lớp}.
+
+    \item Mỗi lớp tương ứng với một giống chó hoặc mèo,
+    với khoảng 200 ảnh cho mỗi giống.
+
+    \item Dữ liệu được cung cấp theo hai tập chính:
+    \begin{itemize}
+        \item \texttt{trainval}: 3.680 ảnh;
+        \item \texttt{test}: 3.669 ảnh.
+    \end{itemize}
+
+    \item Tập test được giữ cố định trong toàn bộ thí nghiệm.
+
+\end{itemize}
+
+\column{0.40\textwidth}
+
+\begin{block}{Đặc điểm bài toán}
+Nhiều giống chó và mèo có hình dáng, màu lông và cấu trúc khuôn mặt
+tương đối giống nhau.
+\end{block}
+
+\begin{alertblock}{Thách thức}
+Mô hình phải học được các đặc trưng phân biệt tinh tế,
+thay vì chỉ nhận biết chó và mèo.
+\end{alertblock}
+
+\end{columns}
+
+\end{frame}
+
+
+% ------------------------------------------------------------
+% SLIDE 5. TIỀN XỬ LÝ
+% ------------------------------------------------------------
+
+\begin{frame}
+\frametitle{Tăng cường dữ liệu giúp hạn chế quá khớp}
+
+\begin{columns}[T,onlytextwidth]
+
+\column{0.48\textwidth}
+
+\begin{block}{Tập huấn luyện}
+
+\begin{itemize}
+
+    \item Random Resized Crop;
+
+    \item thay đổi kích thước về $224 \times 224$;
+
+    \item lật ảnh ngẫu nhiên theo chiều ngang;
+
+    \item thay đổi độ sáng, độ tương phản,
+    độ bão hòa và sắc độ;
+
+    \item chuẩn hóa theo thống kê ImageNet.
+
+\end{itemize}
+
+\end{block}
+
+\column{0.48\textwidth}
+
+\begin{block}{Validation và Test}
+
+\begin{itemize}
+
+    \item thay đổi cạnh ngắn của ảnh về 256;
+
+    \item cắt vùng trung tâm $224 \times 224$;
+
+    \item chuẩn hóa theo cùng thống kê ImageNet;
+
+    \item không agumentation;
+
+\end{itemize}
+
+\end{block}
+
+\end{columns}
+
+\vspace{0.2cm}
+
+\begin{center}
+\textbf{Đầu vào của tất cả mô hình:}
+$\mathbf{x} \in \mathbb{R}^{3 \times 224 \times 224}$.
+\end{center}
+
+\end{frame}
+
+
+% ------------------------------------------------------------
+% SLIDE 6. PHÂN CHIA DỮ LIỆU
+% ------------------------------------------------------------
+
+\begin{frame}
+\frametitle{Các tập dữ liệu được lồng nhau để bảo đảm so sánh công bằng}
+
+Tập \texttt{trainval} được chia theo tỷ lệ lớp thành:
+
+\begin{itemize}
+
+    \item \textbf{80\%} cho huấn luyện; \textbf{20\%} cho validation;
+
+    \item Sử dụng cùng một \textit{split seed} bằng 42
+    trong tất cả thí nghiệm.
+
+\end{itemize}
+
+\vspace{0.05cm}
+
+Từ tập huấn luyện, ba mức dữ liệu được xây dựng:
+
+\[
+    \mathcal{D}_{10}
+    \subset
+    \mathcal{D}_{30}
+    \subset
+    \mathcal{D}_{100}.
+\]
+
+\begin{itemize}
+
+    \item $\mathcal{D}_{10}$: sử dụng 10\% dữ liệu huấn luyện;
+
+    \item $\mathcal{D}_{30}$: sử dụng 30\% dữ liệu huấn luyện;
+
+    \item $\mathcal{D}_{100}$: sử dụng toàn bộ dữ liệu huấn luyện.
+
+\end{itemize}
+
+\begin{beamercolorbox}[
+    rounded=true,
+    sep=0.1em,
+    wd=\textwidth
+]{block body alerted}
+    \textbf{Nguyên tắc: }
+    Các tập con được lấy theo từng lớp và theo cùng một thứ tự ngẫu nhiên,
+do đó tập nhỏ luôn là tập con của tập lớn hơn.
+\end{beamercolorbox}
+
+% \begin{alertblock}{Nguyên tắc}
+% Các tập con được lấy theo từng lớp và theo cùng một thứ tự ngẫu nhiên,
+% do đó tập nhỏ luôn là tập con của tập lớn hơn.
+% \end{alertblock}
+
+\end{frame}
+
+
+% ------------------------------------------------------------
+% SLIDE 7. MA TRẬN THÍ NGHIỆM
+% ------------------------------------------------------------
+
+\begin{frame}
+\frametitle{9 thí nghiệm chính bao phủ ba mô hình và ba mức dữ liệu}
+
+\begin{center}
+
+\renewcommand{\arraystretch}{1.5}
+\setlength{\tabcolsep}{0.55cm}
+
+\begin{tabular}{|l|c|c|c|}
+    \hline
+    \textbf{Phương án} &
+    \textbf{10\%} &
+    \textbf{30\%} &
+    \textbf{100\%} \\
+    \hline
+
+    CNN tự huấn luyện
+    & E01 & E02 & E03 \\
+    \hline
+
+    ResNet-18 Frozen
+    & E04 & E05 & E06 \\
+    \hline
+
+    ResNet-18 Fine-tune
+    & E07 & E08 & E09 \\
+    \hline
+\end{tabular}
+
+\end{center}
+
+\vspace{0.4cm}
+
+\begin{itemize}
+
+    \item Mỗi cột sử dụng cùng một tập ảnh cho cả ba phương án.
+
+    \item Validation và test không thay đổi giữa các thí nghiệm.
+
+    \item Mô hình tốt nhất được lựa chọn dựa trên
+    \textbf{Accuracy của tập validation}.
+
+\end{itemize}
+
+\end{frame}
+
+
+% ------------------------------------------------------------
+% SLIDE 8. CNN TỰ THIẾT KẾ
+% ------------------------------------------------------------
+\begin{frame}{Kiến trúc CNN đề xuất}
+    \centering
+
+    \includegraphics[
+        width=0.96\linewidth,
+        height=0.72\textheight,
+        keepaspectratio
+    ]{images/scratch_cnn-1.png}
+
+    \vspace{0.15cm}
+
+    \small
+    \textbf{Mô tả:}
+    Mô hình gồm 5 stage trích xuất đặc trưng, mỗi stage sử dụng convolution block
+    kết hợp pooling để giảm kích thước không gian, sau đó dùng GAP và FC/Softmax
+    để phân loại đầu ra.
+\end{frame}
+
+
+
+
+\begin{frame}
+\frametitle{CNN tự thiết kế gồm năm stage tích chập}
+\vspace{-0.2cm}
+
+\begin{center}
+
+\renewcommand{\arraystretch}{1.1}
+\setlength{\tabcolsep}{0.2cm}
+
+\begin{tabular}{|c|l|c|}
+    \hline
+    \textbf{Tầng} &
+    \textbf{Phép biến đổi} &
+    \textbf{Feature map đầu ra} \\
+    \hline
+
+    Input
+    & Ảnh RGB
+    & $3 \times 224 \times 224$ \\
+    \hline
+
+    Stage 1
+    & $2 \times$ (Conv $3 \times 3$ + BN + ReLU) + MaxPool
+    & $32 \times 112 \times 112$ \\
+    \hline
+
+    Stage 2
+    & $2 \times$ (Conv $3 \times 3$ + BN + ReLU) + MaxPool
+    & $64 \times 56 \times 56$ \\
+    \hline
+
+    Stage 3
+    & $2 \times$ (Conv $3 \times 3$ + BN + ReLU) + MaxPool
+    & $128 \times 28 \times 28$ \\
+    \hline
+
+    Stage 4
+    & $2 \times$ (Conv $3 \times 3$ + BN + ReLU) + MaxPool
+    & $192 \times 14 \times 14$ \\
+    \hline
+
+    Stage 5
+    & $2 \times$ (Conv $3 \times 3$ + BN + ReLU) + MaxPool
+    & $256 \times 7 \times 7$ \\
+    \hline
+
+    Classifier
+    & Adaptive AvgPool + Flatten + Dropout + Linear
+    & $37$ lớp \\
+    \hline
+
+\end{tabular}
+
+\end{center}
+
+\begin{beamercolorbox}[
+    rounded=true,
+    sep=0.1em,
+    wd=\textwidth
+]{block body}
+    \textbf{Lựa chọn thiết kế:}
+    Mỗi stage gồm hai khối Conv--BatchNorm--ReLU, sau đó sử dụng
+    MaxPooling để giảm một nửa kích thước không gian.
+    Sau 5 stages, Adaptive Average Pooling đưa feature map
+    $256 \times 7 \times 7$ về $256 \times 1 \times 1$.
+\end{beamercolorbox}
+
+\end{frame}
+
+
+% ------------------------------------------------------------
+% SLIDE 9. TÍNH SỐ THAM SỐ
+% ------------------------------------------------------------
+
+\begin{frame}
+\frametitle{CNN tự thiết kế có khoảng 1,88 triệu tham số}
+
+\begin{columns}[T,onlytextwidth]
+\vspace{-0.4cm}
+% ==================== LEFT COLUMN ====================
+\begin{column}{0.55\textwidth}
+
+\textbf{Số tham số của một tầng Conv}
+
+\vspace{0.15cm}
+
+Với Conv không sử dụng bias:
+
+\[
+P_{\mathrm{Conv}}
+=
+k_h k_w C_{\mathrm{in}} C_{\mathrm{out}}.
+\]
+
+
+\textbf{Batch Normalization và Linear}
+
+\[
+P_{\mathrm{BN}}
+=
+2C_{\mathrm{out}},
+\]
+
+\[
+P_{\mathrm{Linear}}
+=
+C_{\mathrm{in}}C_{\mathrm{out}}
++
+C_{\mathrm{out}}.
+\]
+
+
+\textbf{Mỗi stage gồm hai ConvBlock}
+
+\[
+\begin{aligned}
+P_{\mathrm{Stage}}
+&=
+9C_{\mathrm{in}}C_{\mathrm{out}}
++
+9C_{\mathrm{out}}^2  
+&\quad+
+4C_{\mathrm{out}}.
+\end{aligned}
+\]
+
+\vspace{0.15cm}
+
+% {\footnotesize
+% MaxPool, AdaptiveAvgPool, Flatten và Dropout
+% không chứa tham số học được.
+% }
+
+\end{column}
+
+
+% ==================== RIGHT COLUMN ====================
+\begin{column}{0.45\textwidth}
+
+\centering
+
+\textbf{Phân bố tham số theo từng stage}
+
+\vspace{0.25cm}
+
+\renewcommand{\arraystretch}{1.25}
+\setlength{\tabcolsep}{0.18cm}
+
+\small
+
+\begin{tabular}{|l|r|}
+    \hline
+    \textbf{Thành phần}
+    & \textbf{Số tham số} \\
+    \hline
+
+    Stage 1 $(3 \rightarrow 32)$
+    & 10.208 \\
+
+    Stage 2 $(32 \rightarrow 64)$
+    & 55.552 \\
+
+    Stage 3 $(64 \rightarrow 128)$
+    & 221.696 \\
+
+    Stage 4 $(128 \rightarrow 192)$
+    & 553.728 \\
+
+    Stage 5 $(192 \rightarrow 256)$
+    & 1.033.216 \\
+
+    Classifier $(256 \rightarrow 37)$
+    & 9.509 \\
+
+    \hline
+    \textbf{Tổng cộng}
+    & \textbf{1.883.909} \\
+    \hline
+\end{tabular}
+
+\vspace{0.35cm}
+
+\begin{beamercolorbox}[
+    rounded=true,
+    sep=0.1em,
+    wd=\linewidth
+]{block body}
+    \centering
+    \textbf{Tổng số tham số học được}
+
+    \vspace{0.08cm}
+
+    {\Large $\mathbf{\approx 1{,}88}$ triệu}
+\end{beamercolorbox}
+
+\end{column}
+
+\end{columns}
+
+\end{frame}
+
+
+% ------------------------------------------------------------
+% SLIDE 10. TRANSFER LEARNING
+% ------------------------------------------------------------
+
+\begin{frame}
+\frametitle{Hai chế độ Transfer Learning tạo ra hai mức đánh đổi}
+
+ResNet-18 được khởi tạo bằng trọng số đã học trên ImageNet.
+Tầng phân loại cuối được thay bằng tầng Linear có 37 đầu ra.
+
+
+\begin{columns}[T,onlytextwidth]
+
+\column{0.48\textwidth}
+
+\begin{block}{Đóng băng backbone}
+
+\begin{itemize}
+
+    \item Giữ nguyên toàn bộ backbone;
+
+    \item chỉ huấn luyện classifier;
+
+    \item learning rate: $10^{-3}$;
+
+    \item tham số trainable: 18.981;
+
+    \item thời gian huấn luyện thấp hơn.
+
+\end{itemize}
+
+\end{block}
+
+\column{0.48\textwidth}
+
+\begin{block}{Fine-tune toàn mạng}
+
+\begin{itemize}
+
+    \item Cập nhật toàn bộ tham số;
+
+    \item learning rate nhỏ: $10^{-4}$;
+
+    \item khoảng 11,20 triệu tham số trainable;
+
+    \item thích nghi tốt hơn với dữ liệu đích;
+
+    \item chi phí tính toán lớn hơn.
+
+\end{itemize}
+
+\end{block}
+
+\end{columns}
+
+\begin{beamercolorbox}[
+    rounded=true,
+    sep=0.1em,
+    wd=\textwidth
+]{block body alerted}
+    \textbf{Mục tiêu so sánh:}
+    Xác định phương án mang lại sự cân bằng tốt nhất giữa hiệu năng,
+lượng dữ liệu cần thiết và chi phí tính toán.
+\end{beamercolorbox}
+
+
+\end{frame}

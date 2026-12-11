@@ -1,0 +1,36 @@
+\section*{CHƯƠNG 6: KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN}
+\addcontentsline{toc}{section}{\numberline{}CHƯƠNG 6: KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN}
+\setcounter{section}{6}
+\setcounter{subsection}{0}
+\setcounter{figure}{0}
+\setcounter{table}{0}
+
+\subsection{Kết luận}
+
+Báo cáo đã so sánh CNN tự thiết kế với hai chiến lược học chuyển giao sử dụng ResNet-18 trên bộ dữ liệu Oxford-IIIT Pet ở ba mức dữ liệu huấn luyện. Kết quả cho thấy các phương án sử dụng trọng số đã được huấn luyện trước đạt chất lượng phân loại cao hơn rõ rệt so với CNN huấn luyện từ đầu, đặc biệt khi dữ liệu có nhãn hạn chế.
+
+ResNet-18 đóng băng đạt Macro-F1 cao nhất ở các mức dữ liệu 10\% và 30\%, đồng thời chỉ cần cập nhật 18.981 tham số của lớp phân loại. Khi sử dụng 100\% dữ liệu, ResNet-18 tinh chỉnh đạt Macro-F1 cao nhất là 89,52\%, nhưng chỉ cao hơn phương án đóng băng 0,22 điểm phần trăm. Chênh lệch này cần được kiểm tra qua nhiều lần lặp trước khi đưa ra kết luận về ưu thế ổn định của phương án tinh chỉnh.
+
+CNN tự thiết kế có quy mô tham số nhỏ hơn và cải thiện mạnh khi có thêm dữ liệu. Tuy nhiên, trong phạm vi thực nghiệm hiện tại, lợi thế về quy mô chưa bù đắp được khoảng cách về chất lượng phân loại so với học chuyển giao. Đối với lựa chọn kích thước bộ lọc và độ sâu mạng, báo cáo mới làm rõ cơ sở thiết kế; chưa xác định được cấu hình tốt nhất bằng thí nghiệm đối chứng.
+
+Kết luận chính của đề tài là việc lựa chọn mô hình cần gắn với điều kiện dữ liệu và nguồn lực cụ thể. Giữ cố định bộ trích xuất đặc trưng có thể mang lại sự cân bằng tốt giữa chất lượng phân loại và quy mô huấn luyện, trong khi tinh chỉnh toàn bộ mạng cần được đánh giá bằng cả phần cải thiện đạt được và chi phí bổ sung. Tổng số tham số, số tham số được cập nhật và độ trễ suy luận là những đại lượng khác nhau, cần được xem xét riêng khi đưa mô hình vào sử dụng.
+
+
+\subsection{Hạn chế}
+Phạm vi khảo sát mới gồm một bộ dữ liệu, một kiến trúc CNN tự thiết kế và một kiến trúc đã được huấn luyện trước. Vì vậy, chưa thể khẳng định các xu hướng quan sát được sẽ giữ nguyên trên những miền dữ liệu hoặc kiến trúc khác. Ngoài ra, mỗi cấu hình mới sử dụng một giá trị khởi tạo ngẫu nhiên, nên chưa lượng hóa được mức biến thiên của kết quả giữa các lần chạy.
+
+Chưa có các thí nghiệm đối chứng về kích thước bộ lọc, số lớp tích chập trong mỗi khối và số kênh. Do đó, câu hỏi nghiên cứu thứ tư chưa được trả lời ở mức định lượng. Những lập luận về bộ lọc nhỏ, trường tiếp nhận và kiểm soát số tham số chỉ là cơ sở lựa chọn kiến trúc, không thay thế cho bằng chứng so sánh.
+
+Phần kết quả cũng chưa có bảng độ chính xác đầy đủ cho cả chín thí nghiệm, thống kê những cặp lớp dễ nhầm lẫn và đánh giá riêng theo nhóm chó, mèo. Các nhận xét về diễn biến huấn luyện, ma trận nhầm lẫn và Grad-CAM mới dừng ở mức định tính; cần bổ sung hình minh họa cùng số liệu tương ứng để người đọc có thể kiểm tra trực tiếp.
+
+Việc đánh giá tài nguyên chưa kèm quy trình đo đầy đủ về thiết bị suy luận, kích thước lô, các lượt chạy khởi động và cách đồng bộ hóa thiết bị tăng tốc. Bởi vậy, các nhận xét về độ trễ chưa đủ để so sánh giữa các hệ thống thực thi khác nhau. Thống kê số ảnh thực tế trong từng tập con và các cấu hình chi tiết cũng cần được lưu đầy đủ để tăng khả năng tái lập.
+
+\subsection{Hướng phát triển}
+Ưu tiên đầu tiên là nâng cao độ tin cậy của thực nghiệm. Mỗi cấu hình cần được lặp lại với nhiều giá trị khởi tạo ngẫu nhiên và báo cáo trung bình cùng độ lệch chuẩn của độ chính xác, Macro-F1. Trên cùng tập kiểm tra, có thể bổ sung khoảng tin cậy bằng phương pháp lấy mẫu lại hoặc kiểm định ghép cặp trên các dự đoán, đặc biệt để đánh giá chênh lệch nhỏ giữa hai phương án ResNet-18.
+
+Tiếp theo, cần hoàn thiện các thí nghiệm đối chứng cho CNN. Có thể lần lượt thay đổi kích thước bộ lọc, số đơn vị tích chập trong mỗi khối, số kênh và xác suất Dropout, trong khi giữ nguyên phân hoạch dữ liệu và quy trình tối ưu. Mỗi lần thay đổi một yếu tố giúp diễn giải rõ hơn nguyên nhân của chênh lệch; nếu khảo sát đồng thời nhiều yếu tố, cần có thiết kế thí nghiệm phù hợp.
+
+Một hướng khác là mở rộng các kiến trúc đã được huấn luyện trước, chẳng hạn MobileNetV3, EfficientNet hoặc ConvNeXt-Tiny. Việc so sánh trên đồng thời chất lượng phân loại, kích thước mô hình và độ trễ sẽ hỗ trợ xác định các phương án phù hợp với từng mức tài nguyên. Đối với thiết bị có nguồn lực hạn chế, có thể khảo sát thêm lượng tử hóa INT8, cắt tỉa mạng và chưng cất tri thức nhằm giảm chi phí suy luận.
+Bên cạnh các bộ dữ liệu chuẩn, nên đánh giá mô hình trên ảnh thu thập trong điều kiện thực tế tại Việt Nam. Sự khác nhau về thiết bị chụp, ánh sáng, nền ảnh và phân bố giống có thể ảnh hưởng đến khả năng khái quát hóa. Đánh giá trên miền dữ liệu mới sẽ giúp kiểm tra mức độ phụ thuộc của mô hình vào những mối liên hệ chỉ xuất hiện trong dữ liệu huấn luyện.
+
+Cuối cùng, cần hệ thống hóa việc phân tích Grad-CAM. Có thể lựa chọn ngẫu nhiên một số lượng ảnh cố định cho mỗi lớp và đối chiếu bản đồ nhiệt với vùng vật nuôi trong các nhãn phân vùng của Oxford-IIIT Pet. Việc lượng hóa mức độ trùng khớp giữa hai vùng sẽ bổ sung một chỉ báo định lượng cho phần quan sát, đồng thời tạo cơ sở so sánh nhất quán hơn giữa ba phương án.

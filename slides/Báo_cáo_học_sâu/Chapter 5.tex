@@ -1,0 +1,491 @@
+\section*{CHƯƠNG 5: KẾT QUẢ THỰC NGHIỆM VÀ THẢO LUẬN}
+\addcontentsline{toc}{section}{\numberline{}CHƯƠNG 5: KẾT QUẢ THỰC NGHIỆM VÀ THẢO LUẬN}
+\setcounter{section}{5}
+\setcounter{subsection}{0}
+\setcounter{figure}{0}
+\setcounter{table}{0}
+
+\subsection{Kết quả thực nghiệm}
+\subsubsection{Kết quả phân loại}
+Kết quả được phân tích trên tập kiểm tra, sau khi lựa chọn bản lưu mô hình theo
+độ chính xác trên tập xác thực. Bảng~\ref{tab:macro-f1-results} tổng hợp Macro-F1
+của ba phương án ở ba mức dữ liệu. Các giá trị trong bảng được biểu diễn theo
+phần trăm; chênh lệch giữa hai giá trị được tính bằng điểm phần trăm.
+
+\begin{table}[htbp]
+    \centering
+    \caption{Macro-F1 trên tập kiểm tra theo lượng dữ liệu huấn luyện}
+    \label{tab:macro-f1-results}
+    \renewcommand{\arraystretch}{1.3}
+    \setlength{\tabcolsep}{8pt}
+
+    \begin{tabular}{
+        |>{\raggedright\arraybackslash}p{0.42\textwidth}
+        |>{\centering\arraybackslash}p{0.15\textwidth}
+        |>{\centering\arraybackslash}p{0.15\textwidth}
+        |>{\centering\arraybackslash}p{0.15\textwidth}|
+    }
+        \hline
+        \rowcolor{gray!20}
+        \textbf{Phương án}
+        & \textbf{10\% dữ liệu}
+        & \textbf{30\% dữ liệu}
+        & \textbf{100\% dữ liệu} \\
+        \hline
+
+        CNN huấn luyện từ đầu
+        & 12,11\%
+        & 30,69\%
+        & 66,37\% \\
+        \hline
+
+        ResNet-18 đóng băng
+        & \textbf{85,83\%}
+        & \textbf{88,42\%}
+        & 89,30\% \\
+        \hline
+
+        ResNet-18 tinh chỉnh
+        & 73,79\% (a)
+        & 84,03\% (a)
+        & \textbf{89,52\%} \\
+        \hline
+    \end{tabular}
+
+    \vspace{0.3em}
+
+    \begin{minipage}{0.96\textwidth}
+        \small
+        \textit{Ghi chú:} Các giá trị in đậm là kết quả cao nhất ở từng mức
+        dữ liệu. Hai giá trị ký hiệu (a) được tính từ kết quả của phương án
+        đóng băng và mức chênh lệch đã được ghi nhận:
+        $85{,}83 - 12{,}04 = 73{,}79$ và
+        $88{,}42 - 4{,}39 = 84{,}03$.
+        Đây là các giá trị suy ra từ số liệu đã làm tròn, không phải số đo bổ sung.
+    \end{minipage}
+\end{table}
+
+Kết quả thể hiện hai xu hướng chính. Với 10\% và 30\% dữ liệu, ResNet-18 đóng
+băng đạt Macro-F1 cao nhất. Khi sử dụng 100\% dữ liệu, ResNet-18 tinh chỉnh đạt
+điểm cao nhất, nhưng khoảng cách so với phương án đóng băng chỉ còn 0,22 điểm
+phần trăm. CNN huấn luyện từ đầu cải thiện rõ khi có thêm dữ liệu, song vẫn thấp
+hơn hai phương án học chuyển giao ở cả ba mức khảo sát.
+
+Đối với độ chính xác, thí nghiệm E09 đạt 89,70\%, trong khi Macro-F1 tương ứng
+là 89,52\%. Báo cáo chưa tổng hợp đầy đủ độ chính xác của cả chín thí nghiệm;
+vì vậy, các đối chiếu định lượng xuyên suốt giữa ba phương án chủ yếu dựa trên
+Macro-F1.
+
+\subsubsection{Diễn biến huấn luyện}
+
+Diễn biến các chỉ số trong quá trình huấn luyện và xác thực của chín thí nghiệm
+được minh họa trong Hình~\ref{fig:training-metrics}. Các đường cong cho phép
+quan sát tốc độ cải thiện của mô hình cũng như mức độ ổn định của kết quả trên
+tập xác thực khi lượng dữ liệu và chiến lược huấn luyện thay đổi.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[
+        width=\textwidth,
+        keepaspectratio
+    ]{Figures/training_metrics_grid.png}
+    \caption{Diễn biến các chỉ số huấn luyện và xác thực của các mô hình}
+    \label{fig:training-metrics}
+\end{figure}
+
+\FloatBarrier
+
+Quan sát Hình~\ref{fig:training-metrics} cho thấy hai phương án sử dụng
+ResNet-18 có xu hướng đạt kết quả xác thực cao sớm hơn CNN huấn luyện từ đầu.
+Ở các mức dữ liệu 10\% và 30\%, CNN cải thiện chậm hơn và duy trì khoảng cách
+đáng kể về hiệu năng so với hai phương án học chuyển giao. Điều này phù hợp với
+việc CNN phải học đồng thời biểu diễn đặc trưng và ranh giới phân loại từ dữ
+liệu của bài toán đích, trong khi ResNet-18 được khởi tạo từ các trọng số đã
+được huấn luyện trước.
+
+Phương án đóng băng thể hiện lợi thế rõ hơn khi lượng dữ liệu còn hạn chế,
+trong khi phương án tinh chỉnh cải thiện đáng kể khi sử dụng toàn bộ dữ liệu.
+Tuy nhiên, các đường cong này chủ yếu được sử dụng để mô tả xu hướng. Việc kết
+luận chính xác về tốc độ hội tụ hoặc độ ổn định giữa các phương án cần được hỗ
+trợ thêm bởi nhiều lần chạy với các giá trị khởi tạo ngẫu nhiên khác nhau.
+
+\subsubsection{Độ nhạy đối với lượng dữ liệu}
+
+Mối quan hệ giữa lượng dữ liệu huấn luyện và Macro-F1 của ba phương án được
+trình bày trong Hình~\ref{fig:performance-vs-data}. Trục ngang biểu diễn tỷ lệ
+dữ liệu huấn luyện được sử dụng, trong khi trục dọc biểu diễn Macro-F1 trên tập
+kiểm tra.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[
+        width=0.82\linewidth,
+        height=0.58\textheight,
+        keepaspectratio
+    ]{Figures/performance_vs_data.png}
+    \caption{Macro-F1 của các phương án theo lượng dữ liệu huấn luyện}
+    \label{fig:performance-vs-data}
+\end{figure}
+
+\FloatBarrier
+
+CNN huấn luyện từ đầu là phương án có mức tăng Macro-F1 lớn nhất khi bổ sung
+dữ liệu, từ 12,11\% ở mức 10\% lên 30,69\% ở mức 30\% và 66,37\% ở mức
+100\%. Tổng mức tăng đạt 54,26 điểm phần trăm. Xu hướng trong
+Hình~\ref{fig:performance-vs-data} cho thấy CNN phụ thuộc mạnh vào lượng dữ
+liệu huấn luyện khi không có các trọng số đã được học trước.
+
+ResNet-18 đóng băng tăng từ 85,83\% lên 88,42\% và 89,30\%, tương ứng mức
+tăng tổng cộng 3,47 điểm phần trăm. Kết quả cao ngay từ mức dữ liệu nhỏ nhất
+cho thấy bộ trích xuất đặc trưng được huấn luyện trước đã cung cấp biểu diễn
+hữu ích cho bài toán đích.
+
+Trong khi đó, ResNet-18 tinh chỉnh cải thiện từ 73,79\% ở mức 10\% lên
+89,52\% ở mức 100\%. Kết quả này cho thấy việc cập nhật toàn bộ mạng hưởng lợi
+rõ hơn khi lượng dữ liệu huấn luyện tăng, qua đó thu hẹp và cuối cùng vượt nhẹ
+phương án đóng băng tại mức 100\% dữ liệu.
+
+\subsubsection{Ma trận nhầm lẫn và dạng lỗi}
+
+Để phân tích chi tiết hơn các lỗi phân loại, Hình~\ref{fig:confusion-matrices}
+so sánh ma trận nhầm lẫn của ba phương án khi sử dụng 100\% dữ liệu huấn luyện.
+Ba thí nghiệm tương ứng là E03 đối với CNN huấn luyện từ đầu, E06 đối với
+ResNet-18 đóng băng và E09 đối với ResNet-18 tinh chỉnh.
+
+\begin{figure}[htbp]
+    \centering
+
+    \begin{minipage}[t]{0.32\textwidth}
+        \centering
+        \includegraphics[
+            width=\linewidth,
+            keepaspectratio
+        ]{Figures/confusion_matrix_E03.png}
+
+        \smallskip
+        \small (a) CNN huấn luyện từ đầu (E03)
+    \end{minipage}
+    \hfill
+    \begin{minipage}[t]{0.32\textwidth}
+        \centering
+        \includegraphics[
+            width=\linewidth,
+            keepaspectratio
+        ]{Figures/confusion_matrix_E06.png}
+
+        \smallskip
+        \small (b) ResNet-18 đóng băng (E06)
+    \end{minipage}
+    \hfill
+    \begin{minipage}[t]{0.32\textwidth}
+        \centering
+        \includegraphics[
+            width=\linewidth,
+            keepaspectratio
+        ]{Figures/confusion_matrix_E09.png}
+
+        \smallskip
+        \small (c) ResNet-18 tinh chỉnh (E09)
+    \end{minipage}
+
+    \caption{Ma trận nhầm lẫn của ba phương án tại mức 100\% dữ liệu huấn luyện}
+    \label{fig:confusion-matrices}
+\end{figure}
+
+\FloatBarrier
+
+So sánh các ma trận trong Hình~\ref{fig:confusion-matrices} cho thấy hai phương
+án ResNet-18 có xu hướng tập trung giá trị rõ hơn trên đường chéo chính so với
+CNN huấn luyện từ đầu. Quan sát này nhất quán với kết quả Macro-F1 cao hơn của
+hai phương án học chuyển giao.
+
+Tuy nhiên, ma trận nhầm lẫn cũng cho thấy vẫn tồn tại các cặp lớp bị dự đoán
+nhầm lẫn. Do chưa thực hiện thống kê định lượng theo từng cặp lớp, báo cáo
+không đưa ra kết luận về những cặp giống khó phân biệt nhất hoặc nguyên nhân
+hình thái cụ thể của từng lỗi. Một phân tích sâu hơn cần tổng hợp số lượng và
+tỷ lệ nhầm lẫn theo từng cặp lớp, sau đó đối chiếu với các ảnh đầu vào tương
+ứng.
+
+
+
+
+
+
+
+
+
+
+\subsection{Lợi ích của học chuyển giao và ảnh hưởng của lượng dữ liệu}
+
+\subsubsection{Mức cải thiện so với huấn luyện từ đầu}
+
+Ở mức 10\% dữ liệu, ResNet-18 đóng băng đạt 85,83\% Macro-F1, cao hơn CNN
+huấn luyện từ đầu 73,72 điểm phần trăm. Khi tăng lên 30\% dữ liệu, phương án
+đóng băng vẫn dẫn đầu, với mức chênh lệch 57,73 điểm phần trăm so với CNN.
+Ở mức 100\%, kết quả tốt nhất thuộc về ResNet-18 tinh chỉnh, cao hơn CNN
+23,15 điểm phần trăm.
+
+Các chênh lệch này trả lời câu hỏi nghiên cứu thứ nhất về Macro-F1: trong thiết
+lập đã khảo sát, hai phương án học chuyển giao đều có lợi thế lớn so với CNN
+huấn luyện từ đầu, đặc biệt khi dữ liệu ít. Khoảng cách giảm dần khi CNN được
+cung cấp thêm dữ liệu, nhưng vẫn đáng kể ngay cả ở mức 100\%.
+
+Một đối chiếu thể hiện rõ hiệu quả sử dụng dữ liệu là ResNet-18 đóng băng với
+10\% dữ liệu đạt Macro-F1 cao hơn CNN sử dụng 100\% dữ liệu tới 19,46 điểm
+phần trăm. Bên cạnh đó, phương án đóng băng ở mức 30\% đạt 88,42\%, chỉ thấp
+hơn phương án tinh chỉnh ở mức 100\% là 1,10 điểm phần trăm. Các kết quả này
+cho thấy giá trị của việc tái sử dụng đặc trưng đã học khi dữ liệu có nhãn của
+bài toán đích còn hạn chế.
+
+Tuy nhiên, phép so sánh giữa CNN và ResNet-18 đồng thời bao gồm khác biệt về
+kiến trúc, số tham số và trạng thái khởi tạo. Vì vậy, các mức tăng nêu trên
+phản ánh lợi thế tổng thể của phương án học chuyển giao được triển khai, không
+phải ước lượng tách biệt hoàn toàn tác động của việc huấn luyện trước.
+
+
+\subsubsection{Độ nhạy đối với lượng dữ liệu}
+
+CNN huấn luyện từ đầu là phương án có mức tăng Macro-F1 lớn nhất khi bổ sung
+dữ liệu: từ 12,11\% ở mức 10\% lên 30,69\% ở mức 30\% và 66,37\% ở mức
+100\%. Tổng mức tăng là 54,26 điểm phần trăm. Xu hướng này phù hợp với nhận
+định rằng mạng cần nhiều mẫu hơn để hình thành các đặc trưng và ranh giới phân
+loại khi không có trọng số đã được học trước.
+
+ResNet-18 đóng băng tăng từ 85,83\% lên 88,42\% và 89,30\%, tương ứng mức
+tăng tổng cộng 3,47 điểm phần trăm. Mô hình đã đạt kết quả cao ngay ở mức dữ
+liệu nhỏ nhất, còn lợi ích của dữ liệu bổ sung giảm dần trong khoảng khảo sát.
+Điều này gợi ý rằng bộ trích xuất đặc trưng cố định đã cung cấp một biểu diễn
+hữu ích cho nhiệm vụ phân loại 37 giống.
+
+ResNet-18 tinh chỉnh cải thiện 15,73 điểm phần trăm từ mức 10\% lên mức
+100\%. Phương án này được hỗ trợ bởi trọng số khởi tạo đã học trước nhưng vẫn
+cần dữ liệu để điều chỉnh toàn bộ mạng. Như vậy, câu hỏi nghiên cứu thứ ba cho
+thấy ba phương án có độ nhạy khác nhau: CNN phụ thuộc mạnh vào lượng mẫu,
+phương án đóng băng có mức tăng nhỏ hơn, còn phương án tinh chỉnh hưởng lợi
+rõ rệt khi dữ liệu được mở rộng.
+
+
+\subsection{So sánh đóng băng với tinh chỉnh toàn bộ mạng}
+
+Ở hai mức dữ liệu 10\% và 30\%, ResNet-18 đóng băng cao hơn ResNet-18 tinh
+chỉnh lần lượt 12,04 và 4,39 điểm phần trăm Macro-F1. Kết quả này phù hợp với
+giả thuyết rằng giới hạn số tham số được cập nhật có thể có lợi khi dữ liệu
+đích ít: mô hình khai thác biểu diễn sẵn có thay vì điều chỉnh hàng triệu tham
+số từ một số lượng mẫu nhỏ.
+
+Tại mức 100\% dữ liệu, phương án tinh chỉnh đạt 89,52\% Macro-F1, cao hơn
+phương án đóng băng 0,22 điểm phần trăm; chênh lệch độ chính xác được ghi nhận
+là 0,25 điểm phần trăm. Kết quả cho thấy tinh chỉnh có thể đem lại thêm lợi ích
+khi dữ liệu tăng, nhưng lợi ích quan sát được ở đây còn nhỏ.
+
+Vì mỗi cấu hình chỉ được thực hiện với một giá trị khởi tạo ngẫu nhiên, chưa có
+cơ sở để xác định độ ổn định hoặc ý nghĩa thống kê của chênh lệch trên. Kết
+luận đối với câu hỏi nghiên cứu thứ hai vì vậy cần được giới hạn: phương án
+đóng băng đạt kết quả tốt hơn ở hai mức dữ liệu hạn chế; phương án tinh chỉnh
+đạt điểm cao nhất ở mức 100\% trong lần thực nghiệm hiện tại. Không thể từ đó
+khẳng định rằng tinh chỉnh luôn tốt hơn khi sử dụng toàn bộ dữ liệu.
+
+Xét đồng thời chất lượng phân loại và quy mô tối ưu, phương án đóng băng là
+lựa chọn nổi bật trong thiết lập này. Phương án tinh chỉnh đáng được cân nhắc
+khi mục tiêu là khai thác thêm chất lượng dự đoán và có đủ nguồn lực để kiểm
+tra độ ổn định của phần cải thiện.
+
+
+\subsection{Quy mô mô hình và chi phí tính toán}
+
+CNN có tổng số tham số ít hơn ResNet-18 khoảng 5,94 lần. Đây là lợi thế về quy
+mô tham số và yêu cầu lưu trữ trọng số. Các nhận xét định tính về độ trễ cũng
+ghi nhận CNN suy luận nhanh hơn, nhưng chưa có bảng số đo và quy trình đo đầy
+đủ để xác định chính xác mức chênh lệch.
+
+\begin{table}[htbp]
+    \centering
+    \caption{Tổng số tham số và phạm vi cập nhật trong huấn luyện}
+    \label{tab:model-parameters}
+    \renewcommand{\arraystretch}{1.3}
+    \setlength{\tabcolsep}{8pt}
+
+    \begin{tabular}{
+        |>{\raggedright\arraybackslash}p{0.38\textwidth}
+        |>{\centering\arraybackslash}p{0.25\textwidth}
+        |>{\centering\arraybackslash}p{0.28\textwidth}|
+    }
+        \hline
+        \rowcolor{gray!20}
+        \textbf{Phương án}
+        & \textbf{Tổng số tham số}
+        & \textbf{Số tham số được cập nhật} \\
+        \hline
+
+        CNN huấn luyện từ đầu
+        & 1.883.909
+        & 1.883.909 \\
+        \hline
+
+        ResNet-18 đóng băng
+        & Khoảng 11,20 triệu
+        & 18.981 \\
+        \hline
+
+        ResNet-18 tinh chỉnh
+        & Khoảng 11,20 triệu
+        & Khoảng 11,20 triệu \\
+        \hline
+    \end{tabular}
+\end{table}
+
+
+Đối với ResNet-18 đóng băng, số tham số được cập nhật ít hơn CNN khoảng 99 lần
+và ít hơn phương án tinh chỉnh khoảng 590 lần. Những tỷ lệ này mô tả quy mô cập
+nhật tham số, không phải tỷ lệ giảm thời gian huấn luyện. Chi phí thực tế còn
+bao gồm lượt truyền xuôi, xử lý dữ liệu và các thành phần khác của quá trình
+thực thi. Bên cạnh chất lượng phân loại, việc lựa chọn mô hình còn cần xem xét chi phí
+tính toán và quy mô mô hình. Hình~\ref{fig:performance-computation} đối chiếu
+Macro-F1 với số tham số và độ trễ suy luận của các phương án.
+
+\begin{figure}[htbp]
+    \centering
+
+    \begin{minipage}[t]{0.48\textwidth}
+        \centering
+        \includegraphics[
+            width=\linewidth,
+            keepaspectratio
+        ]{Figures/f1_vs_parameters.png}
+
+        \smallskip
+        \small (a) Macro-F1 và số tham số
+    \end{minipage}
+    \hfill
+    \begin{minipage}[t]{0.48\textwidth}
+        \centering
+        \includegraphics[
+            width=\linewidth,
+            keepaspectratio
+        ]{Figures/f1_vs_latency.png}
+
+        \smallskip
+        \small (b) Macro-F1 và độ trễ suy luận
+    \end{minipage}
+
+    \caption{Đối chiếu hiệu năng phân loại và chi phí tính toán}
+    \label{fig:performance-computation}
+\end{figure}
+
+\FloatBarrier
+
+Hai phương án ResNet-18 có cùng kiến trúc và gần như cùng chuỗi phép tính khi
+suy luận. Vì vậy, lợi ích tài nguyên chính của việc đóng băng nằm ở huấn luyện,
+không phải ở việc thu nhỏ mạng khi triển khai. Cũng không thể dùng số tham số
+được cập nhật để thay thế cho số phép tính hoặc độ trễ suy luận.
+
+Khi lựa chọn mô hình, cần phân biệt hai mục tiêu. Nếu ưu tiên giảm quy mô mô
+hình, CNN tự thiết kế có lợi thế về số tham số nhưng phải chấp nhận chất lượng
+phân loại thấp hơn trong thực nghiệm này. Nếu ưu tiên chất lượng phân loại
+trong điều kiện dữ liệu và nguồn lực huấn luyện hạn chế, ResNet-18 đóng băng
+mang lại sự cân bằng đáng chú ý, với điều kiện hệ thống triển khai đáp ứng được
+yêu cầu của toàn bộ ResNet-18.
+
+
+\subsection{Phân tích định tính}
+
+\subsubsection{Diễn biến huấn luyện}
+
+Quan sát diễn biến huấn luyện cho thấy hai phương án sử dụng ResNet-18 có xu
+hướng hội tụ nhanh hơn CNN huấn luyện từ đầu. Ở các mức 10\% và 30\% dữ liệu,
+CNN cải thiện các chỉ số chậm hơn và đạt kết quả trên tập xác thực thấp hơn.
+Xu hướng này có thể liên quan đến việc mô hình phải đồng thời học biểu diễn đặc
+trưng và ranh giới phân loại từ lượng dữ liệu huấn luyện hạn chế, trong khi hai
+phương án ResNet-18 được khởi tạo từ các trọng số đã được huấn luyện trước.
+
+Phương án ResNet-18 đóng băng cho thấy diễn biến huấn luyện ổn định hơn trong
+điều kiện dữ liệu hạn chế, trong khi khoảng cách giữa phương án đóng băng và
+tinh chỉnh giảm khi sử dụng 100\% dữ liệu. Các quan sát này nhất quán với kết
+quả định lượng đã trình bày. Tuy nhiên, do chưa thực hiện phân tích định lượng
+đầy đủ trên các đường học, chưa thể xác định chính xác số vòng cần thiết để hội
+tụ hoặc mức chênh lệch về tốc độ hội tụ giữa các phương án.
+
+
+\subsubsection{Ma trận nhầm lẫn và dạng lỗi}
+
+Ở mức 100\% dữ liệu, ma trận nhầm lẫn của hai phương án ResNet-18 cho thấy các
+dự đoán có xu hướng tập trung rõ hơn trên đường chéo so với CNN huấn luyện từ
+đầu. Quan sát này nhất quán với kết quả Macro-F1 cao hơn của hai phương án học
+chuyển giao và cho thấy số lượng dự đoán đúng nhìn chung chiếm tỷ lệ lớn hơn.
+
+Tuy nhiên, các kết quả hiện tại chưa bao gồm thống kê định lượng về những cặp
+lớp thường xuyên bị nhầm lẫn. Vì vậy, chưa có đủ cơ sở để xác định các cặp
+giống dễ nhầm lẫn nhất hoặc quy nguyên nhân của từng dạng lỗi cho các đặc điểm
+hình thái cụ thể. Một phân tích chi tiết hơn cần thống kê số lượng và tỷ lệ
+nhầm lẫn theo từng cặp lớp, sau đó đối chiếu các trường hợp này với ảnh đầu vào
+để xác định những đặc điểm có khả năng liên quan đến lỗi phân loại.
+
+Trong thí nghiệm E09, độ chính xác và Macro-F1 lần lượt đạt 89,70\% và
+89,52\%. Hai chỉ số có giá trị tương đối gần nhau ở mức tổng hợp. Tuy nhiên,
+kết quả theo từng lớp vẫn cần được xem xét để đánh giá mức độ đồng đều của hiệu
+năng phân loại giữa 37 lớp. Trong trường hợp này, Macro-F1 cung cấp thông tin
+bổ sung cho độ chính xác do chỉ số được tính bằng trung bình không trọng số của
+F1 trên các lớp, qua đó mỗi lớp có mức đóng góp như nhau vào kết quả tổng hợp.
+
+
+\subsubsection{Quan sát bằng Grad-CAM}
+
+Để phân tích vùng ảnh có ảnh hưởng đến quyết định phân loại, Grad-CAM được áp
+dụng cho ba mô hình tại mức 100\% dữ liệu. Hình~\ref{fig:gradcam-comparison}
+minh họa bản đồ kích hoạt của CNN huấn luyện từ đầu, ResNet-18 đóng băng và
+ResNet-18 tinh chỉnh trên cùng một mẫu ảnh.
+
+\begin{figure}[htbp]
+    \centering
+
+    \begin{minipage}[t]{0.32\textwidth}
+        \centering
+        \includegraphics[
+            width=\linewidth,
+            keepaspectratio
+        ]{Figures/gradcam_E03_Birman_51.jpg}
+
+        \smallskip
+        \small (a) CNN huấn luyện từ đầu (E03)
+    \end{minipage}
+    \hfill
+    \begin{minipage}[t]{0.32\textwidth}
+        \centering
+        \includegraphics[
+            width=\linewidth,
+            keepaspectratio
+        ]{Figures/gradcam_E06_Birman_51.jpg}
+
+        \smallskip
+        \small (b) ResNet-18 đóng băng (E06)
+    \end{minipage}
+    \hfill
+    \begin{minipage}[t]{0.32\textwidth}
+        \centering
+        \includegraphics[
+            width=\linewidth,
+            keepaspectratio
+        ]{Figures/gradcam_E09_Birman_51.jpg}
+
+        \smallskip
+        \small (c) ResNet-18 tinh chỉnh (E09)
+    \end{minipage}
+
+    \caption{So sánh bản đồ Grad-CAM của ba phương án tại mức 100\% dữ liệu}
+    \label{fig:gradcam-comparison}
+\end{figure}
+
+\FloatBarrier
+
+Quan sát Hình~\ref{fig:gradcam-comparison} cho thấy vùng kích hoạt của các mô
+hình có xu hướng tập trung vào những khu vực thuộc đối tượng, đặc biệt là phần
+thân và khuôn mặt vật nuôi. Mức độ tập trung này khác nhau giữa các phương án,
+phản ánh sự khác biệt trong cách mỗi mô hình khai thác thông tin không gian để
+đưa ra dự đoán.
+
+Đối với các mô hình có kết quả phân loại tốt hơn, vùng kích hoạt thường tập trung
+rõ hơn vào các bộ phận liên quan trực tiếp đến đối tượng. Tuy nhiên, một số vùng
+kích hoạt vẫn xuất hiện trên nền hoặc các khu vực ít liên quan. Vì vậy, Grad-CAM
+chỉ được sử dụng như một công cụ hỗ trợ diễn giải hành vi mô hình, không phải
+bằng chứng đầy đủ để khẳng định mô hình dựa hoàn toàn vào các đặc trưng phù hợp
+của vật nuôi khi đưa ra quyết định phân loại.

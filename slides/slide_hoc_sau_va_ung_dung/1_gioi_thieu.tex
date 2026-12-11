@@ -1,0 +1,79 @@
+% ============================================================
+% PHẦN 1. GIỚI THIỆU
+% ============================================================
+\section{Giới thiệu}
+% ------------------------------------------------------------
+% SLIDE 2. ĐỘNG LỰC NGHIÊN CỨU
+% ------------------------------------------------------------
+
+\begin{frame}
+\frametitle{Vì sao cần so sánh CNN tự huấn luyện và Transfer Learning?}
+
+\begin{itemize}
+
+    \item Mạng nơ-ron tích chập (\textit{Convolutional Neural Network -- CNN})
+    có khả năng tự động học các đặc trưng hình ảnh phục vụ bài toán phân loại.
+
+    \item Tuy nhiên, mô hình CNN được huấn luyện từ đầu thường cần
+    một lượng dữ liệu có nhãn đủ lớn để đạt hiệu năng tốt và hạn chế quá khớp.
+
+    \item Transfer Learning tận dụng các đặc trưng đã được học từ
+    một tập dữ liệu lớn, chẳng hạn ImageNet, nhờ đó có thể cải thiện hiệu năng
+    khi dữ liệu huấn luyện bị giới hạn.
+
+    \item Đổi lại, mô hình tiền huấn luyện thường có nhiều tham số hơn
+    và yêu cầu tài nguyên tính toán lớn hơn so với một CNN tự thiết kế.
+
+\end{itemize}
+
+\vspace{0.2cm}
+
+\begin{alertblock}{Vấn đề nghiên cứu}
+Khi lượng dữ liệu thay đổi, lựa chọn nào mang lại sự cân bằng tốt nhất
+giữa hiệu năng phân loại, số tham số và chi phí tính toán?
+\end{alertblock}
+
+\end{frame}
+
+
+% ------------------------------------------------------------
+% SLIDE 3. MỤC TIÊU VÀ CÂU HỎI NGHIÊN CỨU
+% ------------------------------------------------------------
+
+\begin{frame}
+\frametitle{Mục tiêu và câu hỏi nghiên cứu}
+
+\begin{block}{Mục tiêu tổng quát}
+So sánh có hệ thống giữa CNN tự thiết kế và ResNet-18 tiền huấn luyện
+trên nhiều mức dữ liệu, từ đó làm rõ ưu điểm và hạn chế của từng phương án.
+\end{block}
+
+\vspace{0.15cm}
+
+\begin{enumerate}
+
+    \item[\textbf{RQ1.}]
+    Transfer Learning cải thiện Accuracy và Macro-F1 bao nhiêu
+    so với CNN được huấn luyện từ đầu?
+
+    \item[\textbf{RQ2.}]
+    Đóng băng backbone hay fine-tune toàn bộ mạng mang lại
+    hiệu quả tốt hơn?
+
+    \item[\textbf{RQ3.}]
+    Hiệu năng của các mô hình thay đổi như thế nào khi sử dụng
+    10\%, 30\% và 100\% dữ liệu huấn luyện?
+
+    \item[\textbf{RQ4.}]
+    Kích thước kernel và độ sâu mạng ảnh hưởng như thế nào
+    đến CNN tự thiết kế?
+
+\end{enumerate}
+
+\vspace{0.15cm}
+
+\begin{center}
+\textit{Trọng tâm: hiệu năng -- dữ liệu -- số tham số -- thời gian suy luận.}
+\end{center}
+
+\end{frame}

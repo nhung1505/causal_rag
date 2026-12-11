@@ -1,0 +1,96 @@
+\section*{CHƯƠNG 3: DỮ LIỆU VÀ TIỀN XỬ LÝ}
+\addcontentsline{toc}{section}{\numberline{}CHƯƠNG 3: DỮ LIỆU VÀ TIỀN XỬ LÝ}
+\setcounter{section}{3}
+\setcounter{subsection}{0}
+\setcounter{figure}{0}
+\setcounter{table}{0}
+
+\subsection{Bộ dữ liệu Oxford-IIIT Pet}
+
+Oxford-IIIT Pet gồm 7.349 ảnh chó và mèo thuộc 37 giống, với quy mô xấp xỉ 200 ảnh cho mỗi giống [5]. Dữ liệu được cung cấp thành hai phần: tập trainval gồm 3.680 ảnh và tập kiểm tra chính thức gồm 3.669 ảnh. Trong thực nghiệm, tập trainval tiếp tục được chia thành tập huấn luyện và tập xác thực; tập kiểm tra chỉ được sử dụng ở bước đánh giá cuối cùng.
+
+Bộ dữ liệu phù hợp với mục tiêu của đề tài vì có quy mô vừa phải nhưng yêu cầu phân loại tương đối khó. Nhiều giống có màu lông, hình dạng hoặc cấu trúc khuôn mặt gần nhau. Ngược lại, ảnh của cùng một giống có thể khác biệt đáng kể do tư thế, ánh sáng, góc chụp và bối cảnh. Đặc điểm này tạo điều kiện để khảo sát sự khác nhau giữa học đặc trưng từ đầu và tái sử dụng đặc trưng đã được học trước.
+
+\begin{table}[htbp]
+    \centering
+    \begin{tabular}{|l|l|}
+        \hline
+        \rowcolor{gray!30}
+        \textbf{Thuộc tính} & \textbf{Giá trị} \\ \hline
+        Tổng số ảnh & 7.349  \\ \hline
+        Số lớp & 37 giống chó/ mẻo \\ \hline
+        Trainval & 3.680 ảnh \\ \hline
+        Test & 3.669 ảnh \\ \hline
+        Loại bài toán & Phân loại ảnh fine- grained \\ \hline
+        Kích thước đầu vào mô hình & 3 x 224 x 224 \\ \hline
+
+    \end{tabular}
+    \caption{Tóm tắt bộ dữ liệu sử dụng trong thí nghiệm}
+    \label{tab:my_label}
+\end{table}
+
+\subsection{Phân chia dữ liệu}
+
+Tập trainval được chia theo tỷ lệ 80\% cho huấn luyện và 20\% cho xác thực. Việc chia được thực hiện có phân tầng theo lớp, sử dụng giá trị khởi tạo ngẫu nhiên bằng 42. Cách làm này giúp duy trì tỷ lệ các giống giữa hai tập và bảo đảm các mô hình được so sánh trên cùng một phân hoạch dữ liệu.
+
+Tập xác thực phục vụ việc lựa chọn bản lưu mô hình trong quá trình huấn luyện. Cụ thể, sau mỗi vòng huấn luyện, mô hình được đánh giá trên tập này; bản lưu có độ chính xác cao nhất được chọn để đánh giá cuối cùng. Tập kiểm tra không được sử dụng để lựa chọn bản lưu mô hình hoặc điều chỉnh siêu tham số.
+
+Việc tách biệt ba vai trò trên nhằm hạn chế rò rỉ thông tin từ tập kiểm tra vào quá trình phát triển mô hình. Theo đó, kết quả kiểm tra phản ánh chất lượng của cấu hình đã được lựa chọn mà không dựa vào điểm số trên chính tập kiểm tra.
+
+
+\subsection{Xây dựng ba mức dữ liệu huấn luyện}
+
+Sau khi tách tập xác thực, phần dữ liệu huấn luyện được sử dụng để tạo ba tập con,
+ký hiệu $D_{10}$, $D_{30}$ và $D_{100}$, tương ứng với $10\%$, $30\%$ và $100\%$
+dữ liệu huấn luyện. Các tỷ lệ này không được tính trên toàn bộ 7.349 ảnh của bộ
+dữ liệu.
+
+Việc lấy mẫu được thực hiện theo từng lớp và dùng chung một thứ tự ngẫu nhiên,
+sao cho:
+\[
+D_{10} \subset D_{30} \subset D_{100}.
+\]
+
+Như vậy, mọi ảnh có trong tập $10\%$ đều xuất hiện trong tập $30\%$, và mọi ảnh
+của tập $30\%$ đều thuộc tập $100\%$. Tập xác thực và tập kiểm tra không thay đổi
+theo các mức dữ liệu.
+
+Nếu các tập con được lấy độc lập, khác biệt về kết quả có thể chịu ảnh hưởng đồng
+thời của số lượng ảnh và thành phần mẫu. Thiết kế lồng nhau giúp hạn chế yếu tố thứ
+hai, vì mỗi mức dữ liệu lớn hơn được hình thành bằng cách bổ sung ảnh vào tập đã có.
+Tuy nhiên, thiết kế này không loại bỏ hoàn toàn ảnh hưởng của lựa chọn mẫu hay khởi
+tạo ngẫu nhiên; các kết quả vẫn cần được kiểm tra qua nhiều lần lặp.
+
+Số ảnh cụ thể của từng tập con phụ thuộc vào quy tắc làm tròn khi lấy mẫu theo lớp.
+Báo cáo sử dụng các tỷ lệ thiết kế để đối chiếu và không quy đổi chúng thành số lượng
+ảnh tuyệt đối khi chưa có thống kê phân hoạch tương ứng.
+
+\subsection{Tiền xử lý và tăng cường dữ liệu}
+
+\subsubsection{Quy trình cho tập huấn luyện}
+Ảnh huấn luyện được xử lý bằng chuỗi phép biến đổi gồm: cắt ngẫu nhiên kết hợp thay đổi kích thước về $224 \times 224$, lật ngang ngẫu nhiên, biến đổi màu sắc và chuẩn hóa theo thống kê ImageNet. Các phép tăng cường dữ liệu tạo thêm những biến thể của ảnh huấn luyện mà vẫn giữ nguyên nhãn, nhằm giảm sự phụ thuộc của mô hình vào một bố cục hoặc điều kiện chụp cụ thể [4].
+
+Phép cắt ngẫu nhiên kết hợp thay đổi kích thước làm thay đổi vùng ảnh và tỷ lệ đối tượng mà mô hình quan sát. Nhờ đó, mô hình được tiếp xúc với nhiều cách thể hiện khác nhau của cùng một giống. Phép lật ngang được sử dụng vì việc phản chiếu ảnh theo chiều trái - phải không làm thay đổi giống của vật nuôi.
+
+Phép biến đổi màu sắc, thường được gọi là Color Jitter, tác động đến độ sáng, độ tương phản, độ bão hòa và sắc độ. Mục đích là giảm độ nhạy đối với điều kiện chụp. Tuy nhiên, cường độ biến đổi cần được kiểm soát vì màu lông cũng có thể là đặc điểm hữu ích để phân biệt các giống.
+
+
+\subsubsection{ Quy trình đối với tập xác thực và tập kiểm tra}
+
+Ảnh xác thực và kiểm tra được xử lý bằng một quy trình cố định: thay đổi kích thước sao cho cạnh ngắn bằng 256 điểm ảnh, cắt vùng trung tâm kích thước $224 \times 224$ và chuẩn hóa theo cùng thống kê ImageNet. Không sử dụng các phép tăng cường dữ liệu ngẫu nhiên ở hai tập này.
+Thay đổi kích thước theo cạnh ngắn giúp giữ nguyên tỷ lệ giữa chiều rộng và chiều cao, tránh làm biến dạng ảnh như khi ép trực tiếp cả hai chiều về cùng một kích thước. Phép cắt trung tâm tạo đầu vào thống nhất cho mô hình mà không đưa thêm yếu tố ngẫu nhiên vào phép đánh giá.
+
+Chuẩn hóa theo ImageNet phù hợp với quy ước đầu vào của các trọng số ResNet-18 đã được huấn luyện trước. CNN huấn luyện từ đầu cũng sử dụng cách chuẩn hóa này để ba phương án nhận dữ liệu trên cùng thang giá trị và theo cùng quy trình xử lý.
+
+
+\subsection{Phân tích thách thức dữ liệu}
+
+\textbf{Sự tương đồng giữa các lớp.} Các giống khác nhau có thể chia sẻ nhiều đặc điểm về hình dạng và bộ lông. Do đó, mô hình cần khai thác các chi tiết đủ tinh tế thay vì chỉ dựa vào những đặc trưng tổng quát.
+
+\textbf{Sự đa dạng trong cùng một lớp.} Tư thế, góc chụp, độ tuổi và điều kiện ánh sáng làm cho ảnh của cùng một giống có nhiều biến thể. Mô hình cần giữ được khả năng nhận dạng khi những yếu tố này thay đổi.
+
+\textbf{Ảnh hưởng của bối cảnh và phép cắt ảnh.} Nền ảnh, con người hoặc đồ vật đi kèm có thể tạo ra các mối liên hệ không mong muốn. Đồng thời, phép cắt ảnh có thể loại bỏ một phần cơ thể vật nuôi, buộc mô hình dựa nhiều hơn vào những đặc trưng cục bộ còn lại.
+
+\textbf{Số lượng mẫu hạn chế.} Ở mức dữ liệu 10\%, mỗi giống chỉ có một số ít ví dụ huấn luyện. Đây là điều kiện khó đối với CNN phải học toàn bộ đặc trưng từ đầu, đồng thời là bối cảnh phù hợp để khảo sát lợi ích của học chuyển giao.
+
+Các mô hình dùng chung phân hoạch, tập kiểm tra và chuỗi tập con lồng nhau. Điều này giúp việc so sánh tập trung hơn vào khác biệt giữa các phương án. Dù vậy, CNN và ResNet-18 vẫn khác nhau về kiến trúc, quy mô tham số và trạng thái khởi tạo; kết quả đối chiếu giữa chúng không tách riêng hoàn toàn tác động của từng yếu tố.

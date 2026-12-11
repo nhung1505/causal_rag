@@ -1,0 +1,89 @@
+\documentclass[t,aspectratio=169]{beamer}
+\usepackage[utf8]{vietnam}
+\usepackage{amsmath,amssymb}
+\usepackage{lmodern}
+\usepackage{booktabs,array,multirow}
+\usepackage{colortbl}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric,fit,backgrounds}
+\usepackage{hyperref}
+
+\usepackage{xcolor}
+
+
+% Template HUST hiện có trong thư mục slide
+\def\slideContentLeftMargin{0.7cm}
+\def\slideContentRightMargin{0.9cm}
+\def\hustHeaderHeight{0.9cm}
+\def\slideContentBotMargin{3.5cm}
+\usepackage[blue,169]{beamerthemeHUST}
+
+\renewcommand{\titlePageTitleX}{-0.5cm}
+\renewcommand{\titlePageTitleY}{-0.5cm}
+\renewcommand{\hustTitleAlign}{\alignLeft}
+\renewcommand{\hustSubtitleAlign}{\alignLeft}
+\renewcommand{\hustAuthorAlign}{\alignLeft}
+\renewcommand{\hustInstAlign}{\alignLeft}
+
+\definecolor{schemaCyan}{HTML}{00A6D6}
+\definecolor{schemaNavy}{HTML}{073B5C}
+\definecolor{schemaRed}{HTML}{CE1628}
+\definecolor{schemaGreen}{HTML}{1C8C66}
+\definecolor{schemaGold}{HTML}{D89B16}
+\definecolor{schemaLight}{HTML}{EAF5FA}
+\definecolor{schemaGray}{HTML}{5A6872}
+
+\setbeamercolor{block title}{fg=white,bg=schemaNavy}
+\setbeamercolor{block body}{fg=black,bg=schemaLight}
+\setbeamercolor{block title alerted}{fg=white,bg=schemaRed}
+\setbeamercolor{block body alerted}{fg=black,bg=schemaRed!7}
+\setbeamercolor{block title example}{fg=white,bg=schemaGreen}
+\setbeamercolor{block body example}{fg=black,bg=schemaGreen!8}
+\setbeamercolor{alerted text}{fg=schemaRed}
+
+
+\newcommand{\code}[1]{\texttt{\color{schemaNavy}#1}}
+\newcommand{\metric}[2]{%
+  \begin{minipage}[c]{0.21\textwidth}\centering
+    {\fontsize{26}{28}\selectfont\bfseries\color{schemaNavy}#1}\\[-1mm]
+    {\scriptsize #2}
+  \end{minipage}}
+\newcommand{\stepbox}[2]{%
+  \node[rounded corners=2pt,draw=#1,fill=#1!10,minimum height=0.95cm,
+        minimum width=2.05cm,align=center,font=\scriptsize\bfseries] (#2) {#2};}
+
+\title{CNN tự huấn luyện và Transfer Learning cho bài toán phân loại ảnh}
+\subtitle{So sánh trên bộ dữ liệu Oxford-IIIT Pet với các mức dữ liệu 10\%, 30\% và 100\%}
+\author{\texorpdfstring{\\Hồ Tuấn Long -- 20251232M\\Nguyễn Thị Nhung -- 20251329M\\Nguyễn Thị Ngọc Huyền -- 20251330M}{Nhóm 5: Hồ Tuấn Long 20251232M; Nguyễn Thị Nhung 20251329M; Nguyễn Thị Ngọc Huyền 20251330M}}
+\institute{Đại học Bách khoa Hà Nội}
+\date{Tháng 8 năm 2026}
+
+\begin{document}
+
+\hustintropage{}
+\husttitlepage
+
+\begin{frame}{Nội dung trình bày}
+  \tableofcontents[hideallsubsections]
+\end{frame}
+
+\resetPageCount
+\showPageNumber
+\useStyleHustFull
+\useThinBar
+
+% % ================================================================
+\input{1_gioi_thieu}
+% % ================================================================
+\input{2_du_lieu_va_phuong_phap}
+% % ================================================================
+\input{3_thuc_nghiem_va_danh_gia}
+% % ================================================================
+\input{4_ket_qua_va_phan_tich}
+% % ================================================================
+\input{5_}
+\hidePageNumber
+\hustthankyou
+
+\end{document}
