@@ -1,0 +1,1642 @@
+{
+  "version": "1.1-system-level-paired-audited-comparison",
+  "created_at_utc": "2026-12-14T04:54:18.882137+00:00",
+  "benchmark": "/srv/jupyterhub/users/nhungnt/workspace/nhungnt/causal_rag/data/v2/benchmark/blhs_benchmark_v2_test.json",
+  "benchmark_metadata": {
+    "name": "BLHS Multi-hop Legal Reasoning Benchmark v2",
+    "version": "3.1-v2-legalscm-gold-branching",
+    "language": "vi",
+    "source_rules": "data/v2/blhs_rules_v2.json",
+    "generator": "tools/benchmark_v2/generate.py",
+    "seed": 42,
+    "total_questions": 384,
+    "label_semantics": {
+      "SUPPORTED": "nhận định đúng theo bộ quy tắc (hoặc câu hỏi mở có đáp án)",
+      "REJECT_DIRECT_CLAIM": "nhận định bị bác bỏ theo bộ quy tắc (giữ tên nhãn cũ để tương thích Bước 7, 10, 11)",
+      "UNCERTAIN": "kết luận phụ thuộc vào dữ kiện được nêu là chưa xác định"
+    },
+    "distribution": {
+      "question_type": {
+        "intervention": 75,
+        "convergence": 25,
+        "competing": 50,
+        "multi_consequence": 20,
+        "age": 43,
+        "penalty_option": 26,
+        "limitation": 55,
+        "crime_class": 45,
+        "frame_open": 45,
+        "frame_claim": 90,
+        "preparation": 19,
+        "modality": 34,
+        "bridge_event": 9,
+        "direct_edge": 11
+      },
+      "variant": {
+        "intervention/org_NN": 12,
+        "intervention/org_N": 15,
+        "intervention/tpnh_NN": 8,
+        "intervention/tpnh_N": 10,
+        "intervention/class_N": 10,
+        "intervention/prep_N": 5,
+        "intervention/chain_N": 10,
+        "intervention/chain_NN": 5,
+        "convergence/S_remove_one": 15,
+        "convergence/R_remove_both": 10,
+        "competing/R_switch": 10,
+        "competing/R_lower": 15,
+        "competing/S_switch": 15,
+        "competing/open": 10,
+        "multi_consequence/S": 10,
+        "multi_consequence/R_limit": 10,
+        "age/U": 10,
+        "age/S": 12,
+        "age/R_class": 6,
+        "age/R_unlisted": 10,
+        "age/R_under14": 5,
+        "penalty_option/R_17_life": 8,
+        "penalty_option/S_adult_life": 8,
+        "penalty_option/R_17_death": 1,
+        "penalty_option/R_15_life": 5,
+        "penalty_option/S_adult_death": 4,
+        "limitation/S": 15,
+        "limitation/open": 10,
+        "limitation/U": 10,
+        "limitation/R_short": 10,
+        "limitation/R_dieu28": 10,
+        "crime_class/S": 20,
+        "crime_class/R": 15,
+        "crime_class/U": 10,
+        "frame_open/S": 45,
+        "frame_claim/S": 30,
+        "frame_claim/R": 30,
+        "frame_claim/U": 30,
+        "preparation/R_unlisted": 7,
+        "preparation/S": 8,
+        "preparation/R_age": 3,
+        "preparation/S_age": 1,
+        "modality/S_decided": 8,
+        "modality/S": 10,
+        "modality/R_missing": 5,
+        "modality/U": 11,
+        "bridge_event/S": 9,
+        "direct_edge/R": 6,
+        "direct_edge/S": 5
+      },
+      "label": {
+        "SUPPORTED": 260,
+        "REJECT_DIRECT_CLAIM": 216,
+        "UNCERTAIN": 71
+      },
+      "split": {
+        "test": 384,
+        "dev": 163
+      },
+      "difficulty": {
+        "medium": 208,
+        "hard": 119,
+        "easy": 220
+      },
+      "hops": {
+        "0": 5,
+        "1": 46,
+        "2": 313,
+        "3": 40,
+        "4": 67,
+        "5": 42,
+        "7": 34
+      }
+    },
+    "clusters": 284,
+    "max_questions_per_cluster": 3,
+    "articles_covered": 265,
+    "cross_article_questions": 183,
+    "mean_inner_event_name_leakage": 0.0142,
+    "quota": {
+      "frame_open/S": 45,
+      "frame_claim/S": 30,
+      "frame_claim/R": 30,
+      "frame_claim/U": 30,
+      "crime_class/S": 20,
+      "crime_class/R": 15,
+      "crime_class/U": 10,
+      "limitation/S": 15,
+      "limitation/R_short": 10,
+      "limitation/R_dieu28": 10,
+      "limitation/U": 10,
+      "limitation/open": 10,
+      "age/S": 12,
+      "age/R_unlisted": 10,
+      "age/R_class": 8,
+      "age/R_under14": 5,
+      "age/U": 10,
+      "penalty_option/S_adult_life": 8,
+      "penalty_option/S_adult_death": 4,
+      "penalty_option/R_17_life": 8,
+      "penalty_option/R_17_death": 4,
+      "penalty_option/R_15_life": 5,
+      "penalty_option/R_15_death": 3,
+      "convergence/S_remove_one": 15,
+      "convergence/R_remove_both": 10,
+      "competing/R_lower": 15,
+      "competing/open": 10,
+      "competing/S_switch": 15,
+      "competing/R_switch": 10,
+      "multi_consequence/S": 10,
+      "multi_consequence/R_limit": 10,
+      "preparation/S": 8,
+      "preparation/R_unlisted": 7,
+      "preparation/S_age": 2,
+      "preparation/R_age": 6,
+      "intervention/org_N": 15,
+      "intervention/org_NN": 12,
+      "intervention/tpnh_N": 10,
+      "intervention/tpnh_NN": 8,
+      "intervention/class_N": 10,
+      "intervention/prep_N": 5,
+      "intervention/chain_N": 10,
+      "intervention/chain_NN": 10,
+      "direct_edge/R": 15,
+      "direct_edge/S": 5,
+      "modality/S": 10,
+      "modality/U": 12,
+      "modality/S_decided": 8,
+      "modality/R_missing": 10,
+      "bridge_event/S": 20
+    },
+    "skips": {
+      "cluster_cap": 154,
+      "bad_fact_name": 129,
+      "same_dimension_conflict": 72,
+      "no_facts": 3
+    },
+    "construction_notes": [
+      "Nhãn tính bằng LegalSCM trên bộ quy tắc v2 (không dùng tính đạt được tô-pô).",
+      "Tình huống chỉ nêu dữ kiện gốc; sự kiện trung gian không được nêu trong câu hỏi.",
+      "Câu hỏi can thiệp ghi kèm kết luận của phép xóa nút tô-pô (counterfactual_verification_target.topological_ablation).",
+      "Câu hỏi được sinh bằng mẫu câu; chưa được người có chuyên môn rà soát và chưa diễn đạt lại bằng LLM.",
+      "Benchmark vẫn sinh từ cùng bộ quy tắc mà hệ thống dùng, nên chủ yếu đo tính hợp lệ nội tại."
+    ],
+    "split": "test"
+  },
+  "prediction_paths": {
+    "llm_only": "/srv/jupyterhub/users/nhungnt/workspace/nhungnt/causal_rag/data/baselines/system_level_v2/test/llm_only/predictions.json",
+    "llm_only_no_abstain": "/srv/jupyterhub/users/nhungnt/workspace/nhungnt/causal_rag/data/baselines/system_level_v2/test/llm_only_no_abstain/predictions.json",
+    "vanilla_rag": "/srv/jupyterhub/users/nhungnt/workspace/nhungnt/causal_rag/data/baselines/system_level_v2/test/vanilla_rag/predictions.json",
+    "causal_path_rag": "/srv/jupyterhub/users/nhungnt/workspace/nhungnt/causal_rag/data/baselines/system_level_v2/test/causal_path_rag/predictions.json",
+    "full_legal_scm": "/srv/jupyterhub/users/nhungnt/workspace/nhungnt/causal_rag/data/baselines/system_level_v2/test/full_legal_scm/predictions.json",
+    "full_legal_scm_seed": "/srv/jupyterhub/users/nhungnt/workspace/nhungnt/causal_rag/data/baselines/system_level_v2/test/full_legal_scm_seed/predictions.json"
+  },
+  "reference_method": "full_legal_scm",
+  "k": 5,
+  "quality_scope": "all_gold_samples_failures_score_zero",
+  "generation_signatures": {
+    "llm_only": {
+      "generation_contract_version": "2.0-claim-refutation-ollama-json",
+      "prompt_version": "2.0-claim-refutation-labels",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "temperature": 0.1,
+      "max_tokens": 1200.0,
+      "num_ctx": 32768.0,
+      "seed": 42.0,
+      "thinking": "disabled",
+      "decision_policy": "abstain_allowed",
+      "format": "json",
+      "max_context_chars": 18000.0,
+      "extractive_fallback": false
+    },
+    "llm_only_no_abstain": {
+      "generation_contract_version": "2.0-claim-refutation-ollama-json",
+      "prompt_version": "2.0-claim-refutation-labels",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "temperature": 0.1,
+      "max_tokens": 1200.0,
+      "num_ctx": 32768.0,
+      "seed": 42.0,
+      "thinking": "disabled",
+      "decision_policy": "no_abstention",
+      "format": "json",
+      "max_context_chars": 18000.0,
+      "extractive_fallback": false
+    },
+    "vanilla_rag": {
+      "generation_contract_version": "2.0-claim-refutation-ollama-json",
+      "prompt_version": "2.0-claim-refutation-labels",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "temperature": 0.1,
+      "max_tokens": 1200.0,
+      "num_ctx": 32768.0,
+      "seed": 42.0,
+      "thinking": "disabled",
+      "decision_policy": "abstain_allowed",
+      "format": "json",
+      "max_context_chars": 18000.0,
+      "extractive_fallback": false
+    },
+    "causal_path_rag": {
+      "generation_contract_version": "2.0-claim-refutation-ollama-json",
+      "prompt_version": "2.0-claim-refutation-labels",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "temperature": 0.1,
+      "max_tokens": 1200.0,
+      "num_ctx": 32768.0,
+      "seed": 42.0,
+      "thinking": "disabled",
+      "decision_policy": "abstain_allowed",
+      "format": "json",
+      "max_context_chars": 18000.0,
+      "extractive_fallback": false
+    },
+    "full_legal_scm": {
+      "generation_contract_version": "2.0-claim-refutation-ollama-json",
+      "prompt_version": "2.0-claim-refutation-labels",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "temperature": 0.1,
+      "max_tokens": 1200.0,
+      "num_ctx": 32768.0,
+      "seed": 42.0,
+      "thinking": "disabled",
+      "decision_policy": "abstain_allowed",
+      "format": "json",
+      "max_context_chars": 18000.0,
+      "extractive_fallback": false
+    },
+    "full_legal_scm_seed": {
+      "generation_contract_version": "2.0-claim-refutation-ollama-json",
+      "prompt_version": "2.0-claim-refutation-labels",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "temperature": 0.1,
+      "max_tokens": 1200.0,
+      "num_ctx": 32768.0,
+      "seed": 42.0,
+      "thinking": "disabled",
+      "decision_policy": "abstain_allowed",
+      "format": "json",
+      "max_context_chars": 18000.0,
+      "extractive_fallback": false
+    }
+  },
+  "generation_contract_warnings": [
+    "Generation contract mismatch llm_only vs llm_only_no_abstain: {'decision_policy': ('abstain_allowed', 'no_abstention')}"
+  ],
+  "completeness_warnings": [],
+  "metric_applicability": {
+    "llm_only": {
+      "rule_retrieval": false,
+      "event_retrieval": false,
+      "article_retrieval": false,
+      "causal_path": false,
+      "counterfactual_verifier": false
+    },
+    "llm_only_no_abstain": {
+      "rule_retrieval": false,
+      "event_retrieval": false,
+      "article_retrieval": false,
+      "causal_path": false,
+      "counterfactual_verifier": false
+    },
+    "vanilla_rag": {
+      "rule_retrieval": false,
+      "event_retrieval": false,
+      "article_retrieval": true,
+      "causal_path": false,
+      "counterfactual_verifier": false
+    },
+    "causal_path_rag": {
+      "rule_retrieval": true,
+      "event_retrieval": true,
+      "article_retrieval": true,
+      "causal_path": true,
+      "counterfactual_verifier": false
+    },
+    "full_legal_scm": {
+      "rule_retrieval": true,
+      "event_retrieval": true,
+      "article_retrieval": true,
+      "causal_path": true,
+      "counterfactual_verifier": true
+    },
+    "full_legal_scm_seed": {
+      "rule_retrieval": true,
+      "event_retrieval": true,
+      "article_retrieval": true,
+      "causal_path": true,
+      "counterfactual_verifier": true
+    }
+  },
+  "prediction_run_audits": {
+    "llm_only": {
+      "prediction_count": 384,
+      "successful_prediction_count": 384,
+      "decision_counts": {
+        "REJECT_DIRECT_CLAIM": 176,
+        "SUPPORTED": 62,
+        "UNCERTAIN": 146
+      },
+      "abstention_count": 146,
+      "abstention_rate": 0.380208,
+      "non_abstention_coverage": 0.619792,
+      "decision_policy_violation_count": 0,
+      "claim_type_counts": {
+        "N/A": 384
+      },
+      "verification_route_counts": {
+        "N/A": 384
+      },
+      "guard_status_counts": {
+        "N/A": 384
+      },
+      "verifier_committed_count": 0,
+      "step3_safe_fallback_count": 0,
+      "structural_intervention_requested_count": 0,
+      "structural_intervention_executed_count": 0,
+      "structural_result_used_count": 0,
+      "node_deletion_diagnostic_count": 0,
+      "supports_structural_intervention_claim": false
+    },
+    "llm_only_no_abstain": {
+      "prediction_count": 384,
+      "successful_prediction_count": 384,
+      "decision_counts": {
+        "REJECT_DIRECT_CLAIM": 277,
+        "SUPPORTED": 66,
+        "UNCERTAIN": 41
+      },
+      "abstention_count": 41,
+      "abstention_rate": 0.106771,
+      "non_abstention_coverage": 0.893229,
+      "decision_policy_violation_count": 21,
+      "claim_type_counts": {
+        "N/A": 384
+      },
+      "verification_route_counts": {
+        "N/A": 384
+      },
+      "guard_status_counts": {
+        "N/A": 384
+      },
+      "verifier_committed_count": 0,
+      "step3_safe_fallback_count": 0,
+      "structural_intervention_requested_count": 0,
+      "structural_intervention_executed_count": 0,
+      "structural_result_used_count": 0,
+      "node_deletion_diagnostic_count": 0,
+      "supports_structural_intervention_claim": false
+    },
+    "vanilla_rag": {
+      "prediction_count": 384,
+      "successful_prediction_count": 384,
+      "decision_counts": {
+        "REJECT_DIRECT_CLAIM": 151,
+        "SUPPORTED": 191,
+        "UNCERTAIN": 42
+      },
+      "abstention_count": 42,
+      "abstention_rate": 0.109375,
+      "non_abstention_coverage": 0.890625,
+      "decision_policy_violation_count": 0,
+      "claim_type_counts": {
+        "N/A": 384
+      },
+      "verification_route_counts": {
+        "N/A": 384
+      },
+      "guard_status_counts": {
+        "N/A": 384
+      },
+      "verifier_committed_count": 0,
+      "step3_safe_fallback_count": 0,
+      "structural_intervention_requested_count": 0,
+      "structural_intervention_executed_count": 0,
+      "structural_result_used_count": 0,
+      "node_deletion_diagnostic_count": 0,
+      "supports_structural_intervention_claim": false
+    },
+    "causal_path_rag": {
+      "prediction_count": 384,
+      "successful_prediction_count": 384,
+      "decision_counts": {
+        "REJECT_DIRECT_CLAIM": 221,
+        "SUPPORTED": 125,
+        "UNCERTAIN": 38
+      },
+      "abstention_count": 38,
+      "abstention_rate": 0.098958,
+      "non_abstention_coverage": 0.901042,
+      "decision_policy_violation_count": 0,
+      "claim_type_counts": {
+        "N/A": 384
+      },
+      "verification_route_counts": {
+        "N/A": 384
+      },
+      "guard_status_counts": {
+        "N/A": 384
+      },
+      "verifier_committed_count": 0,
+      "step3_safe_fallback_count": 0,
+      "structural_intervention_requested_count": 0,
+      "structural_intervention_executed_count": 0,
+      "structural_result_used_count": 0,
+      "node_deletion_diagnostic_count": 0,
+      "supports_structural_intervention_claim": false
+    },
+    "full_legal_scm": {
+      "prediction_count": 384,
+      "successful_prediction_count": 384,
+      "decision_counts": {
+        "REJECT_DIRECT_CLAIM": 191,
+        "SUPPORTED": 139,
+        "UNCERTAIN": 54
+      },
+      "abstention_count": 54,
+      "abstention_rate": 0.140625,
+      "non_abstention_coverage": 0.859375,
+      "decision_policy_violation_count": 0,
+      "claim_type_counts": {
+        "COUNTERFACTUAL_UNSPECIFIED": 76,
+        "DIRECT_CAUSAL_CLAIM": 7,
+        "REMOVE_MEDIATOR_OUTCOME_DISAPPEARS": 2,
+        "REMOVE_MEDIATOR_OUTCOME_REMAINS": 11,
+        "STANDARD_CAUSAL": 288
+      },
+      "verification_route_counts": {
+        "grounded_direct_rule": 7,
+        "legal_scm_query_grounded": 377
+      },
+      "guard_status_counts": {
+        "DECISION_UNCERTAIN": 198,
+        "NO_PRIMARY_PATH": 1,
+        "VERIFIER_COMMITTED": 185
+      },
+      "verifier_committed_count": 185,
+      "step3_safe_fallback_count": 199,
+      "structural_intervention_requested_count": 89,
+      "structural_intervention_executed_count": 88,
+      "structural_result_used_count": 179,
+      "node_deletion_diagnostic_count": 0,
+      "supports_structural_intervention_claim": true
+    },
+    "full_legal_scm_seed": {
+      "prediction_count": 384,
+      "successful_prediction_count": 384,
+      "decision_counts": {
+        "REJECT_DIRECT_CLAIM": 134,
+        "SUPPORTED": 223,
+        "UNCERTAIN": 27
+      },
+      "abstention_count": 27,
+      "abstention_rate": 0.070312,
+      "non_abstention_coverage": 0.929688,
+      "decision_policy_violation_count": 0,
+      "claim_type_counts": {
+        "COUNTERFACTUAL_UNSPECIFIED": 76,
+        "DIRECT_CAUSAL_CLAIM": 7,
+        "REMOVE_MEDIATOR_OUTCOME_DISAPPEARS": 2,
+        "REMOVE_MEDIATOR_OUTCOME_REMAINS": 11,
+        "STANDARD_CAUSAL": 288
+      },
+      "verification_route_counts": {
+        "grounded_direct_edge_topology": 7,
+        "legal_scm_factual_do_intervention": 89,
+        "legal_scm_factual_validation": 288
+      },
+      "guard_status_counts": {
+        "DECISION_UNCERTAIN": 206,
+        "NO_PRIMARY_PATH": 1,
+        "VERIFIER_COMMITTED": 177
+      },
+      "verifier_committed_count": 177,
+      "step3_safe_fallback_count": 207,
+      "structural_intervention_requested_count": 89,
+      "structural_intervention_executed_count": 30,
+      "structural_result_used_count": 7,
+      "node_deletion_diagnostic_count": 89,
+      "supports_structural_intervention_claim": true
+    }
+  },
+  "aggregates": {
+    "llm_only": {
+      "sample_count": 384,
+      "prediction_coverage": 1.0,
+      "success_rate": 1.0,
+      "failed_or_missing_count": 0,
+      "quality_scope": "all_gold_samples_failures_score_zero",
+      "verification": {
+        "sample_count": 384,
+        "accuracy": 0.5,
+        "macro_f1": 0.476737,
+        "balanced_accuracy": 0.620964,
+        "per_class": {
+          "SUPPORTED": {
+            "precision": 0.548387,
+            "recall": 0.194286,
+            "f1": 0.28692,
+            "support": 175
+          },
+          "REJECT_DIRECT_CLAIM": {
+            "precision": 0.630682,
+            "recall": 0.689441,
+            "f1": 0.658754,
+            "support": 161
+          },
+          "UNCERTAIN": {
+            "precision": 0.321918,
+            "recall": 0.979167,
+            "f1": 0.484536,
+            "support": 48
+          }
+        },
+        "confusion_matrix": {
+          "SUPPORTED": {
+            "REJECT_DIRECT_CLAIM": 65,
+            "SUPPORTED": 34,
+            "UNCERTAIN": 76
+          },
+          "REJECT_DIRECT_CLAIM": {
+            "REJECT_DIRECT_CLAIM": 111,
+            "SUPPORTED": 27,
+            "UNCERTAIN": 23
+          },
+          "UNCERTAIN": {
+            "REJECT_DIRECT_CLAIM": 0,
+            "SUPPORTED": 1,
+            "UNCERTAIN": 47
+          }
+        }
+      },
+      "answer": {
+        "token_precision": 0.560635,
+        "token_recall": 0.047455,
+        "token_f1": 0.079883,
+        "rouge_l_f1": 0.07139
+      },
+      "citation": {
+        "precision": 0.00651,
+        "recall": 0.009115,
+        "f1": 0.007378
+      },
+      "retrieval": {
+        "rule_recall_at_k": null,
+        "rule_mrr": null,
+        "rule_map": null,
+        "event_recall_at_k": null,
+        "event_mrr": null,
+        "article_recall_at_k": null,
+        "article_mrr": null,
+        "article_map": null
+      },
+      "causal_path": {
+        "applicable_sample_count": 0,
+        "top1_exact_path_match": null,
+        "top1_edge_f1": null,
+        "oracle_exact_path_match": null,
+        "oracle_edge_f1": null
+      },
+      "counterfactual_subset": {
+        "sample_count": 96,
+        "decision_accuracy": 0.520833,
+        "answer_token_f1": 0.02717,
+        "citation_f1": 0.012153
+      },
+      "audit": {
+        "decision_counts": {
+          "REJECT_DIRECT_CLAIM": 176,
+          "SUPPORTED": 62,
+          "UNCERTAIN": 146
+        },
+        "abstention_count": 146,
+        "abstention_rate": 0.380208,
+        "non_abstention_coverage": 0.619792,
+        "decision_policy_violation_count": 0,
+        "claim_type_counts": {
+          "N/A": 384
+        },
+        "verification_route_counts": {
+          "N/A": 384
+        },
+        "guard_status_counts": {
+          "N/A": 384
+        },
+        "verifier_committed_count": 0,
+        "step3_safe_fallback_count": 0,
+        "structural_intervention_requested_count": 0,
+        "structural_intervention_executed_count": 0,
+        "structural_result_used_count": 0
+      },
+      "runtime": {
+        "average_seconds_successful_only": 1.458881,
+        "median_seconds_successful_only": 1.505123
+      },
+      "metric_applicability": {
+        "rule_retrieval": false,
+        "event_retrieval": false,
+        "article_retrieval": false,
+        "causal_path": false,
+        "counterfactual_verifier": false
+      }
+    },
+    "llm_only_no_abstain": {
+      "sample_count": 384,
+      "prediction_coverage": 1.0,
+      "success_rate": 1.0,
+      "failed_or_missing_count": 0,
+      "quality_scope": "all_gold_samples_failures_score_zero",
+      "verification": {
+        "sample_count": 384,
+        "accuracy": 0.505208,
+        "macro_f1": 0.460688,
+        "balanced_accuracy": 0.493009,
+        "per_class": {
+          "SUPPORTED": {
+            "precision": 0.560606,
+            "recall": 0.211429,
+            "f1": 0.307054,
+            "support": 175
+          },
+          "REJECT_DIRECT_CLAIM": {
+            "precision": 0.494585,
+            "recall": 0.850932,
+            "f1": 0.625571,
+            "support": 161
+          },
+          "UNCERTAIN": {
+            "precision": 0.487805,
+            "recall": 0.416667,
+            "f1": 0.449438,
+            "support": 48
+          }
+        },
+        "confusion_matrix": {
+          "SUPPORTED": {
+            "REJECT_DIRECT_CLAIM": 117,
+            "SUPPORTED": 37,
+            "UNCERTAIN": 21
+          },
+          "REJECT_DIRECT_CLAIM": {
+            "REJECT_DIRECT_CLAIM": 137,
+            "SUPPORTED": 24,
+            "UNCERTAIN": 0
+          },
+          "UNCERTAIN": {
+            "REJECT_DIRECT_CLAIM": 23,
+            "SUPPORTED": 5,
+            "UNCERTAIN": 20
+          }
+        }
+      },
+      "answer": {
+        "token_precision": 0.542902,
+        "token_recall": 0.038414,
+        "token_f1": 0.063199,
+        "rouge_l_f1": 0.054485
+      },
+      "citation": {
+        "precision": 0.013021,
+        "recall": 0.016927,
+        "f1": 0.014323
+      },
+      "retrieval": {
+        "rule_recall_at_k": null,
+        "rule_mrr": null,
+        "rule_map": null,
+        "event_recall_at_k": null,
+        "event_mrr": null,
+        "article_recall_at_k": null,
+        "article_mrr": null,
+        "article_map": null
+      },
+      "causal_path": {
+        "applicable_sample_count": 0,
+        "top1_exact_path_match": null,
+        "top1_edge_f1": null,
+        "oracle_exact_path_match": null,
+        "oracle_edge_f1": null
+      },
+      "counterfactual_subset": {
+        "sample_count": 96,
+        "decision_accuracy": 0.645833,
+        "answer_token_f1": 0.03097,
+        "citation_f1": 0.034722
+      },
+      "audit": {
+        "decision_counts": {
+          "REJECT_DIRECT_CLAIM": 277,
+          "SUPPORTED": 66,
+          "UNCERTAIN": 41
+        },
+        "abstention_count": 41,
+        "abstention_rate": 0.106771,
+        "non_abstention_coverage": 0.893229,
+        "decision_policy_violation_count": 21,
+        "claim_type_counts": {
+          "N/A": 384
+        },
+        "verification_route_counts": {
+          "N/A": 384
+        },
+        "guard_status_counts": {
+          "N/A": 384
+        },
+        "verifier_committed_count": 0,
+        "step3_safe_fallback_count": 0,
+        "structural_intervention_requested_count": 0,
+        "structural_intervention_executed_count": 0,
+        "structural_result_used_count": 0
+      },
+      "runtime": {
+        "average_seconds_successful_only": 1.559735,
+        "median_seconds_successful_only": 1.592773
+      },
+      "metric_applicability": {
+        "rule_retrieval": false,
+        "event_retrieval": false,
+        "article_retrieval": false,
+        "causal_path": false,
+        "counterfactual_verifier": false
+      }
+    },
+    "vanilla_rag": {
+      "sample_count": 384,
+      "prediction_coverage": 1.0,
+      "success_rate": 1.0,
+      "failed_or_missing_count": 0,
+      "quality_scope": "all_gold_samples_failures_score_zero",
+      "verification": {
+        "sample_count": 384,
+        "accuracy": 0.684896,
+        "macro_f1": 0.723474,
+        "balanced_accuracy": 0.709355,
+        "per_class": {
+          "SUPPORTED": {
+            "precision": 0.643979,
+            "recall": 0.702857,
+            "f1": 0.672131,
+            "support": 175
+          },
+          "REJECT_DIRECT_CLAIM": {
+            "precision": 0.675497,
+            "recall": 0.63354,
+            "f1": 0.653846,
+            "support": 161
+          },
+          "UNCERTAIN": {
+            "precision": 0.904762,
+            "recall": 0.791667,
+            "f1": 0.844444,
+            "support": 48
+          }
+        },
+        "confusion_matrix": {
+          "SUPPORTED": {
+            "REJECT_DIRECT_CLAIM": 49,
+            "SUPPORTED": 123,
+            "UNCERTAIN": 3
+          },
+          "REJECT_DIRECT_CLAIM": {
+            "REJECT_DIRECT_CLAIM": 102,
+            "SUPPORTED": 58,
+            "UNCERTAIN": 1
+          },
+          "UNCERTAIN": {
+            "REJECT_DIRECT_CLAIM": 0,
+            "SUPPORTED": 10,
+            "UNCERTAIN": 38
+          }
+        }
+      },
+      "answer": {
+        "token_precision": 0.661512,
+        "token_recall": 0.059299,
+        "token_f1": 0.096675,
+        "rouge_l_f1": 0.095445
+      },
+      "citation": {
+        "precision": 0.747656,
+        "recall": 0.803819,
+        "f1": 0.723989
+      },
+      "retrieval": {
+        "rule_recall_at_k": null,
+        "rule_mrr": null,
+        "rule_map": null,
+        "event_recall_at_k": null,
+        "event_mrr": null,
+        "article_recall_at_k": 0.834635,
+        "article_mrr": 0.954644,
+        "article_map": 0.78729
+      },
+      "causal_path": {
+        "applicable_sample_count": 0,
+        "top1_exact_path_match": null,
+        "top1_edge_f1": null,
+        "oracle_exact_path_match": null,
+        "oracle_edge_f1": null
+      },
+      "counterfactual_subset": {
+        "sample_count": 96,
+        "decision_accuracy": 0.697917,
+        "answer_token_f1": 0.032362,
+        "citation_f1": 0.748636
+      },
+      "audit": {
+        "decision_counts": {
+          "REJECT_DIRECT_CLAIM": 151,
+          "SUPPORTED": 191,
+          "UNCERTAIN": 42
+        },
+        "abstention_count": 42,
+        "abstention_rate": 0.109375,
+        "non_abstention_coverage": 0.890625,
+        "decision_policy_violation_count": 0,
+        "claim_type_counts": {
+          "N/A": 384
+        },
+        "verification_route_counts": {
+          "N/A": 384
+        },
+        "guard_status_counts": {
+          "N/A": 384
+        },
+        "verifier_committed_count": 0,
+        "step3_safe_fallback_count": 0,
+        "structural_intervention_requested_count": 0,
+        "structural_intervention_executed_count": 0,
+        "structural_result_used_count": 0
+      },
+      "runtime": {
+        "average_seconds_successful_only": 2.927027,
+        "median_seconds_successful_only": 2.755993
+      },
+      "metric_applicability": {
+        "rule_retrieval": false,
+        "event_retrieval": false,
+        "article_retrieval": true,
+        "causal_path": false,
+        "counterfactual_verifier": false
+      }
+    },
+    "causal_path_rag": {
+      "sample_count": 384,
+      "prediction_coverage": 1.0,
+      "success_rate": 1.0,
+      "failed_or_missing_count": 0,
+      "quality_scope": "all_gold_samples_failures_score_zero",
+      "verification": {
+        "sample_count": 384,
+        "accuracy": 0.630208,
+        "macro_f1": 0.631551,
+        "balanced_accuracy": 0.623264,
+        "per_class": {
+          "SUPPORTED": {
+            "precision": 0.688,
+            "recall": 0.491429,
+            "f1": 0.573333,
+            "support": 175
+          },
+          "REJECT_DIRECT_CLAIM": {
+            "precision": 0.579186,
+            "recall": 0.795031,
+            "f1": 0.670157,
+            "support": 161
+          },
+          "UNCERTAIN": {
+            "precision": 0.736842,
+            "recall": 0.583333,
+            "f1": 0.651163,
+            "support": 48
+          }
+        },
+        "confusion_matrix": {
+          "SUPPORTED": {
+            "REJECT_DIRECT_CLAIM": 84,
+            "SUPPORTED": 86,
+            "UNCERTAIN": 5
+          },
+          "REJECT_DIRECT_CLAIM": {
+            "REJECT_DIRECT_CLAIM": 128,
+            "SUPPORTED": 28,
+            "UNCERTAIN": 5
+          },
+          "UNCERTAIN": {
+            "REJECT_DIRECT_CLAIM": 9,
+            "SUPPORTED": 11,
+            "UNCERTAIN": 28
+          }
+        }
+      },
+      "answer": {
+        "token_precision": 0.622686,
+        "token_recall": 0.056578,
+        "token_f1": 0.091025,
+        "rouge_l_f1": 0.089128
+      },
+      "citation": {
+        "precision": 0.588976,
+        "recall": 0.539497,
+        "f1": 0.535156
+      },
+      "retrieval": {
+        "rule_recall_at_k": 0.2603,
+        "rule_mrr": 0.362889,
+        "rule_map": 0.237198,
+        "event_recall_at_k": 0.210308,
+        "event_mrr": 0.242259,
+        "article_recall_at_k": 0.648872,
+        "article_mrr": 0.62503,
+        "article_map": 0.513449
+      },
+      "causal_path": {
+        "applicable_sample_count": 380,
+        "top1_exact_path_match": 0.015789,
+        "top1_edge_f1": 0.142657,
+        "oracle_exact_path_match": 0.255263,
+        "oracle_edge_f1": 0.583851
+      },
+      "counterfactual_subset": {
+        "sample_count": 96,
+        "decision_accuracy": 0.625,
+        "answer_token_f1": 0.034034,
+        "citation_f1": 0.479167
+      },
+      "audit": {
+        "decision_counts": {
+          "REJECT_DIRECT_CLAIM": 221,
+          "SUPPORTED": 125,
+          "UNCERTAIN": 38
+        },
+        "abstention_count": 38,
+        "abstention_rate": 0.098958,
+        "non_abstention_coverage": 0.901042,
+        "decision_policy_violation_count": 0,
+        "claim_type_counts": {
+          "N/A": 384
+        },
+        "verification_route_counts": {
+          "N/A": 384
+        },
+        "guard_status_counts": {
+          "N/A": 384
+        },
+        "verifier_committed_count": 0,
+        "step3_safe_fallback_count": 0,
+        "structural_intervention_requested_count": 0,
+        "structural_intervention_executed_count": 0,
+        "structural_result_used_count": 0
+      },
+      "runtime": {
+        "average_seconds_successful_only": 2.047788,
+        "median_seconds_successful_only": 1.964812
+      },
+      "metric_applicability": {
+        "rule_retrieval": true,
+        "event_retrieval": true,
+        "article_retrieval": true,
+        "causal_path": true,
+        "counterfactual_verifier": false
+      }
+    },
+    "full_legal_scm": {
+      "sample_count": 384,
+      "prediction_coverage": 1.0,
+      "success_rate": 1.0,
+      "failed_or_missing_count": 0,
+      "quality_scope": "all_gold_samples_failures_score_zero",
+      "verification": {
+        "sample_count": 384,
+        "accuracy": 0.789062,
+        "macro_f1": 0.801204,
+        "balanced_accuracy": 0.816872,
+        "per_class": {
+          "SUPPORTED": {
+            "precision": 0.870504,
+            "recall": 0.691429,
+            "f1": 0.770701,
+            "support": 175
+          },
+          "REJECT_DIRECT_CLAIM": {
+            "precision": 0.727749,
+            "recall": 0.863354,
+            "f1": 0.789773,
+            "support": 161
+          },
+          "UNCERTAIN": {
+            "precision": 0.796296,
+            "recall": 0.895833,
+            "f1": 0.843137,
+            "support": 48
+          }
+        },
+        "confusion_matrix": {
+          "SUPPORTED": {
+            "REJECT_DIRECT_CLAIM": 48,
+            "SUPPORTED": 121,
+            "UNCERTAIN": 6
+          },
+          "REJECT_DIRECT_CLAIM": {
+            "REJECT_DIRECT_CLAIM": 139,
+            "SUPPORTED": 17,
+            "UNCERTAIN": 5
+          },
+          "UNCERTAIN": {
+            "REJECT_DIRECT_CLAIM": 4,
+            "SUPPORTED": 1,
+            "UNCERTAIN": 43
+          }
+        }
+      },
+      "answer": {
+        "token_precision": 0.750919,
+        "token_recall": 0.066184,
+        "token_f1": 0.106634,
+        "rouge_l_f1": 0.104058
+      },
+      "citation": {
+        "precision": 0.579861,
+        "recall": 0.543403,
+        "f1": 0.532639
+      },
+      "retrieval": {
+        "rule_recall_at_k": 0.2603,
+        "rule_mrr": 0.362889,
+        "rule_map": 0.237198,
+        "event_recall_at_k": 0.210308,
+        "event_mrr": 0.242259,
+        "article_recall_at_k": 0.648872,
+        "article_mrr": 0.62503,
+        "article_map": 0.513449
+      },
+      "causal_path": {
+        "applicable_sample_count": 380,
+        "top1_exact_path_match": 0.015789,
+        "top1_edge_f1": 0.142657,
+        "oracle_exact_path_match": 0.255263,
+        "oracle_edge_f1": 0.583851
+      },
+      "counterfactual_subset": {
+        "sample_count": 96,
+        "decision_accuracy": 0.791667,
+        "answer_token_f1": 0.038697,
+        "citation_f1": 0.474653
+      },
+      "audit": {
+        "decision_counts": {
+          "REJECT_DIRECT_CLAIM": 191,
+          "SUPPORTED": 139,
+          "UNCERTAIN": 54
+        },
+        "abstention_count": 54,
+        "abstention_rate": 0.140625,
+        "non_abstention_coverage": 0.859375,
+        "decision_policy_violation_count": 0,
+        "claim_type_counts": {
+          "COUNTERFACTUAL_UNSPECIFIED": 76,
+          "DIRECT_CAUSAL_CLAIM": 7,
+          "REMOVE_MEDIATOR_OUTCOME_DISAPPEARS": 2,
+          "REMOVE_MEDIATOR_OUTCOME_REMAINS": 11,
+          "STANDARD_CAUSAL": 288
+        },
+        "verification_route_counts": {
+          "grounded_direct_rule": 7,
+          "legal_scm_query_grounded": 377
+        },
+        "guard_status_counts": {
+          "DECISION_UNCERTAIN": 198,
+          "NO_PRIMARY_PATH": 1,
+          "VERIFIER_COMMITTED": 185
+        },
+        "verifier_committed_count": 185,
+        "step3_safe_fallback_count": 199,
+        "structural_intervention_requested_count": 89,
+        "structural_intervention_executed_count": 88,
+        "structural_result_used_count": 179
+      },
+      "runtime": {
+        "average_seconds_successful_only": 6.725811,
+        "median_seconds_successful_only": 6.52583
+      },
+      "metric_applicability": {
+        "rule_retrieval": true,
+        "event_retrieval": true,
+        "article_retrieval": true,
+        "causal_path": true,
+        "counterfactual_verifier": true
+      }
+    },
+    "full_legal_scm_seed": {
+      "sample_count": 384,
+      "prediction_coverage": 1.0,
+      "success_rate": 1.0,
+      "failed_or_missing_count": 0,
+      "quality_scope": "all_gold_samples_failures_score_zero",
+      "verification": {
+        "sample_count": 384,
+        "accuracy": 0.583333,
+        "macro_f1": 0.55477,
+        "balanced_accuracy": 0.53146,
+        "per_class": {
+          "SUPPORTED": {
+            "precision": 0.542601,
+            "recall": 0.691429,
+            "f1": 0.60804,
+            "support": 175
+          },
+          "REJECT_DIRECT_CLAIM": {
+            "precision": 0.634328,
+            "recall": 0.52795,
+            "f1": 0.576271,
+            "support": 161
+          },
+          "UNCERTAIN": {
+            "precision": 0.666667,
+            "recall": 0.375,
+            "f1": 0.48,
+            "support": 48
+          }
+        },
+        "confusion_matrix": {
+          "SUPPORTED": {
+            "REJECT_DIRECT_CLAIM": 49,
+            "SUPPORTED": 121,
+            "UNCERTAIN": 5
+          },
+          "REJECT_DIRECT_CLAIM": {
+            "REJECT_DIRECT_CLAIM": 85,
+            "SUPPORTED": 72,
+            "UNCERTAIN": 4
+          },
+          "UNCERTAIN": {
+            "REJECT_DIRECT_CLAIM": 0,
+            "SUPPORTED": 30,
+            "UNCERTAIN": 18
+          }
+        }
+      },
+      "answer": {
+        "token_precision": 0.588125,
+        "token_recall": 0.052396,
+        "token_f1": 0.083289,
+        "rouge_l_f1": 0.081112
+      },
+      "citation": {
+        "precision": 0.568142,
+        "recall": 0.539063,
+        "f1": 0.525695
+      },
+      "retrieval": {
+        "rule_recall_at_k": 0.2603,
+        "rule_mrr": 0.362889,
+        "rule_map": 0.237198,
+        "event_recall_at_k": 0.210308,
+        "event_mrr": 0.242259,
+        "article_recall_at_k": 0.648872,
+        "article_mrr": 0.62503,
+        "article_map": 0.513449
+      },
+      "causal_path": {
+        "applicable_sample_count": 380,
+        "top1_exact_path_match": 0.015789,
+        "top1_edge_f1": 0.142657,
+        "oracle_exact_path_match": 0.255263,
+        "oracle_edge_f1": 0.583851
+      },
+      "counterfactual_subset": {
+        "sample_count": 96,
+        "decision_accuracy": 0.635417,
+        "answer_token_f1": 0.034282,
+        "citation_f1": 0.482639
+      },
+      "audit": {
+        "decision_counts": {
+          "REJECT_DIRECT_CLAIM": 134,
+          "SUPPORTED": 223,
+          "UNCERTAIN": 27
+        },
+        "abstention_count": 27,
+        "abstention_rate": 0.070312,
+        "non_abstention_coverage": 0.929688,
+        "decision_policy_violation_count": 0,
+        "claim_type_counts": {
+          "COUNTERFACTUAL_UNSPECIFIED": 76,
+          "DIRECT_CAUSAL_CLAIM": 7,
+          "REMOVE_MEDIATOR_OUTCOME_DISAPPEARS": 2,
+          "REMOVE_MEDIATOR_OUTCOME_REMAINS": 11,
+          "STANDARD_CAUSAL": 288
+        },
+        "verification_route_counts": {
+          "grounded_direct_edge_topology": 7,
+          "legal_scm_factual_do_intervention": 89,
+          "legal_scm_factual_validation": 288
+        },
+        "guard_status_counts": {
+          "DECISION_UNCERTAIN": 206,
+          "NO_PRIMARY_PATH": 1,
+          "VERIFIER_COMMITTED": 177
+        },
+        "verifier_committed_count": 177,
+        "step3_safe_fallback_count": 207,
+        "structural_intervention_requested_count": 89,
+        "structural_intervention_executed_count": 30,
+        "structural_result_used_count": 7
+      },
+      "runtime": {
+        "average_seconds_successful_only": 7.984796,
+        "median_seconds_successful_only": 6.748456
+      },
+      "metric_applicability": {
+        "rule_retrieval": true,
+        "event_retrieval": true,
+        "article_retrieval": true,
+        "causal_path": true,
+        "counterfactual_verifier": true
+      }
+    }
+  },
+  "bootstrap_confidence_intervals": {
+    "llm_only": {
+      "decision_accuracy": {
+        "mean": 0.5,
+        "bootstrap_ci_95_low": 0.450521,
+        "bootstrap_ci_95_high": 0.549479
+      },
+      "answer_token_f1": {
+        "mean": 0.079883,
+        "bootstrap_ci_95_low": 0.07033,
+        "bootstrap_ci_95_high": 0.089823
+      },
+      "answer_rouge_l_f1": {
+        "mean": 0.07139,
+        "bootstrap_ci_95_low": 0.062515,
+        "bootstrap_ci_95_high": 0.080592
+      },
+      "citation_f1": {
+        "mean": 0.007378,
+        "bootstrap_ci_95_low": 0.001736,
+        "bootstrap_ci_95_high": 0.014757
+      }
+    },
+    "llm_only_no_abstain": {
+      "decision_accuracy": {
+        "mean": 0.505208,
+        "bootstrap_ci_95_low": 0.453125,
+        "bootstrap_ci_95_high": 0.554688
+      },
+      "answer_token_f1": {
+        "mean": 0.063199,
+        "bootstrap_ci_95_low": 0.054791,
+        "bootstrap_ci_95_high": 0.072134
+      },
+      "answer_rouge_l_f1": {
+        "mean": 0.054485,
+        "bootstrap_ci_95_low": 0.047313,
+        "bootstrap_ci_95_high": 0.062052
+      },
+      "citation_f1": {
+        "mean": 0.014323,
+        "bootstrap_ci_95_low": 0.00651,
+        "bootstrap_ci_95_high": 0.023872
+      }
+    },
+    "vanilla_rag": {
+      "decision_accuracy": {
+        "mean": 0.684896,
+        "bootstrap_ci_95_low": 0.638021,
+        "bootstrap_ci_95_high": 0.729167
+      },
+      "answer_token_f1": {
+        "mean": 0.096675,
+        "bootstrap_ci_95_low": 0.08327,
+        "bootstrap_ci_95_high": 0.110521
+      },
+      "answer_rouge_l_f1": {
+        "mean": 0.095445,
+        "bootstrap_ci_95_low": 0.082211,
+        "bootstrap_ci_95_high": 0.109531
+      },
+      "citation_f1": {
+        "mean": 0.723989,
+        "bootstrap_ci_95_low": 0.699768,
+        "bootstrap_ci_95_high": 0.748078
+      }
+    },
+    "causal_path_rag": {
+      "decision_accuracy": {
+        "mean": 0.630208,
+        "bootstrap_ci_95_low": 0.580729,
+        "bootstrap_ci_95_high": 0.677083
+      },
+      "answer_token_f1": {
+        "mean": 0.091025,
+        "bootstrap_ci_95_low": 0.077683,
+        "bootstrap_ci_95_high": 0.104971
+      },
+      "answer_rouge_l_f1": {
+        "mean": 0.089128,
+        "bootstrap_ci_95_low": 0.076215,
+        "bootstrap_ci_95_high": 0.103445
+      },
+      "citation_f1": {
+        "mean": 0.535156,
+        "bootstrap_ci_95_low": 0.497047,
+        "bootstrap_ci_95_high": 0.573958
+      }
+    },
+    "full_legal_scm": {
+      "decision_accuracy": {
+        "mean": 0.789062,
+        "bootstrap_ci_95_low": 0.747396,
+        "bootstrap_ci_95_high": 0.830729
+      },
+      "answer_token_f1": {
+        "mean": 0.106634,
+        "bootstrap_ci_95_low": 0.092997,
+        "bootstrap_ci_95_high": 0.120771
+      },
+      "answer_rouge_l_f1": {
+        "mean": 0.104058,
+        "bootstrap_ci_95_low": 0.090612,
+        "bootstrap_ci_95_high": 0.117893
+      },
+      "citation_f1": {
+        "mean": 0.532639,
+        "bootstrap_ci_95_low": 0.494097,
+        "bootstrap_ci_95_high": 0.571962
+      }
+    },
+    "full_legal_scm_seed": {
+      "decision_accuracy": {
+        "mean": 0.583333,
+        "bootstrap_ci_95_low": 0.533854,
+        "bootstrap_ci_95_high": 0.632812
+      },
+      "answer_token_f1": {
+        "mean": 0.083289,
+        "bootstrap_ci_95_low": 0.070409,
+        "bootstrap_ci_95_high": 0.097387
+      },
+      "answer_rouge_l_f1": {
+        "mean": 0.081112,
+        "bootstrap_ci_95_low": 0.068546,
+        "bootstrap_ci_95_high": 0.0943
+      },
+      "citation_f1": {
+        "mean": 0.525695,
+        "bootstrap_ci_95_low": 0.48533,
+        "bootstrap_ci_95_high": 0.565801
+      }
+    }
+  },
+  "paired_significance": [
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "llm_only",
+      "metric": "decision_accuracy",
+      "delta_reference_minus_comparator": 0.289062,
+      "bootstrap_ci_95_low": 0.231706,
+      "bootstrap_ci_95_high": 0.346354,
+      "test": "exact_mcnemar",
+      "p_value": 0.0,
+      "reference_only_correct": 136,
+      "comparator_only_correct": 25,
+      "p_value_holm": 0.0
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "llm_only",
+      "metric": "answer_token_f1",
+      "delta_reference_minus_comparator": 0.026751,
+      "bootstrap_ci_95_low": 0.017783,
+      "bootstrap_ci_95_high": 0.036108,
+      "test": "paired_randomization",
+      "p_value": 0.0002,
+      "p_value_holm": 0.003199
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "llm_only",
+      "metric": "answer_rouge_l_f1",
+      "delta_reference_minus_comparator": 0.032668,
+      "bootstrap_ci_95_low": 0.022524,
+      "bootstrap_ci_95_high": 0.043509,
+      "test": "paired_randomization",
+      "p_value": 0.0002,
+      "p_value_holm": 0.003199
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "llm_only",
+      "metric": "citation_f1",
+      "delta_reference_minus_comparator": 0.525261,
+      "bootstrap_ci_95_low": 0.486372,
+      "bootstrap_ci_95_high": 0.563811,
+      "test": "paired_randomization",
+      "p_value": 0.0002,
+      "p_value_holm": 0.003199
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "llm_only_no_abstain",
+      "metric": "decision_accuracy",
+      "delta_reference_minus_comparator": 0.283854,
+      "bootstrap_ci_95_low": 0.229167,
+      "bootstrap_ci_95_high": 0.338542,
+      "test": "exact_mcnemar",
+      "p_value": 0.0,
+      "reference_only_correct": 131,
+      "comparator_only_correct": 22,
+      "p_value_holm": 0.0
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "llm_only_no_abstain",
+      "metric": "answer_token_f1",
+      "delta_reference_minus_comparator": 0.043434,
+      "bootstrap_ci_95_low": 0.03343,
+      "bootstrap_ci_95_high": 0.05371,
+      "test": "paired_randomization",
+      "p_value": 0.0002,
+      "p_value_holm": 0.003199
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "llm_only_no_abstain",
+      "metric": "answer_rouge_l_f1",
+      "delta_reference_minus_comparator": 0.049572,
+      "bootstrap_ci_95_low": 0.038491,
+      "bootstrap_ci_95_high": 0.061878,
+      "test": "paired_randomization",
+      "p_value": 0.0002,
+      "p_value_holm": 0.003199
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "llm_only_no_abstain",
+      "metric": "citation_f1",
+      "delta_reference_minus_comparator": 0.518316,
+      "bootstrap_ci_95_low": 0.478123,
+      "bootstrap_ci_95_high": 0.557817,
+      "test": "paired_randomization",
+      "p_value": 0.0002,
+      "p_value_holm": 0.003199
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "vanilla_rag",
+      "metric": "decision_accuracy",
+      "delta_reference_minus_comparator": 0.104167,
+      "bootstrap_ci_95_low": 0.049479,
+      "bootstrap_ci_95_high": 0.158854,
+      "test": "exact_mcnemar",
+      "p_value": 0.00033,
+      "reference_only_correct": 80,
+      "comparator_only_correct": 40,
+      "p_value_holm": 0.003199
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "vanilla_rag",
+      "metric": "answer_token_f1",
+      "delta_reference_minus_comparator": 0.009959,
+      "bootstrap_ci_95_low": 0.002701,
+      "bootstrap_ci_95_high": 0.01739,
+      "test": "paired_randomization",
+      "p_value": 0.007598,
+      "p_value_holm": 0.030394
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "vanilla_rag",
+      "metric": "answer_rouge_l_f1",
+      "delta_reference_minus_comparator": 0.008613,
+      "bootstrap_ci_95_low": 0.001034,
+      "bootstrap_ci_95_high": 0.016339,
+      "test": "paired_randomization",
+      "p_value": 0.022196,
+      "p_value_holm": 0.066587
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "vanilla_rag",
+      "metric": "citation_f1",
+      "delta_reference_minus_comparator": -0.19135,
+      "bootstrap_ci_95_low": -0.237861,
+      "bootstrap_ci_95_high": -0.145509,
+      "test": "paired_randomization",
+      "p_value": 0.0002,
+      "p_value_holm": 0.003199
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "causal_path_rag",
+      "metric": "decision_accuracy",
+      "delta_reference_minus_comparator": 0.158854,
+      "bootstrap_ci_95_low": 0.122396,
+      "bootstrap_ci_95_high": 0.200521,
+      "test": "exact_mcnemar",
+      "p_value": 0.0,
+      "reference_only_correct": 62,
+      "comparator_only_correct": 1,
+      "p_value_holm": 0.0
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "causal_path_rag",
+      "metric": "answer_token_f1",
+      "delta_reference_minus_comparator": 0.015609,
+      "bootstrap_ci_95_low": 0.010101,
+      "bootstrap_ci_95_high": 0.021614,
+      "test": "paired_randomization",
+      "p_value": 0.0002,
+      "p_value_holm": 0.003199
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "causal_path_rag",
+      "metric": "answer_rouge_l_f1",
+      "delta_reference_minus_comparator": 0.01493,
+      "bootstrap_ci_95_low": 0.009712,
+      "bootstrap_ci_95_high": 0.020798,
+      "test": "paired_randomization",
+      "p_value": 0.0002,
+      "p_value_holm": 0.003199
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "causal_path_rag",
+      "metric": "citation_f1",
+      "delta_reference_minus_comparator": -0.002517,
+      "bootstrap_ci_95_low": -0.010243,
+      "bootstrap_ci_95_high": 0.005035,
+      "test": "paired_randomization",
+      "p_value": 0.539892,
+      "p_value_holm": 0.539892
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "full_legal_scm_seed",
+      "metric": "decision_accuracy",
+      "delta_reference_minus_comparator": 0.205729,
+      "bootstrap_ci_95_low": 0.153646,
+      "bootstrap_ci_95_high": 0.255208,
+      "test": "exact_mcnemar",
+      "p_value": 0.0,
+      "reference_only_correct": 99,
+      "comparator_only_correct": 20,
+      "p_value_holm": 0.0
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "full_legal_scm_seed",
+      "metric": "answer_token_f1",
+      "delta_reference_minus_comparator": 0.023344,
+      "bootstrap_ci_95_low": 0.016837,
+      "bootstrap_ci_95_high": 0.03024,
+      "test": "paired_randomization",
+      "p_value": 0.0002,
+      "p_value_holm": 0.003199
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "full_legal_scm_seed",
+      "metric": "answer_rouge_l_f1",
+      "delta_reference_minus_comparator": 0.022946,
+      "bootstrap_ci_95_low": 0.016343,
+      "bootstrap_ci_95_high": 0.030127,
+      "test": "paired_randomization",
+      "p_value": 0.0002,
+      "p_value_holm": 0.003199
+    },
+    {
+      "reference_method": "full_legal_scm",
+      "comparator_method": "full_legal_scm_seed",
+      "metric": "citation_f1",
+      "delta_reference_minus_comparator": 0.006944,
+      "bootstrap_ci_95_low": -0.001562,
+      "bootstrap_ci_95_high": 0.016059,
+      "test": "paired_randomization",
+      "p_value": 0.104979,
+      "p_value_holm": 0.209958
+    }
+  ],
+  "statistical_settings": {
+    "bootstrap_iterations": 5000,
+    "permutation_iterations": 5000,
+    "random_seed": 42,
+    "multiple_comparison_correction": "Holm",
+    "decision_test": "exact McNemar",
+    "continuous_metric_test": "paired randomization/sign-flip"
+  },
+  "metric_notes": {
+    "shared_metrics": "Decision, answer and citation metrics use all gold samples; missing/failed predictions receive zero.",
+    "retrieval_na": "Retrieval/path metrics are null when the component is not available for a method, not zero.",
+    "path_scope": "Linear path metrics exclude branch/convergence samples whose gold_path is empty.",
+    "oracle_path": "Oracle path remains diagnostic and is not a deployable score.",
+    "verification_audit": "Route, commit, fallback, abstention, and structural-intervention counts are reconstructed from each saved prediction. A do()-based claim requires structural_intervention_executed_count > 0."
+  }
+}
